@@ -127,6 +127,16 @@
             width: 170px;
         }
 
+        select {
+            background: var(--bg-input);
+            border: 1px solid var(--color-border);
+            border-radius: 3px;
+            color: var(--color-green);
+            font-size: 11px;
+            outline: none;
+            padding: 6px 4px;
+        }
+
         input[type="checkbox"] {
             accent-color: var(--color-blue);
         }
@@ -394,6 +404,37 @@
             margin-top: 10px;
         }
 
+        .neighbor-group h3 {
+            color: var(--color-green);
+            font-size: 10px;
+            letter-spacing: 0.5px;
+            margin: 12px 0 6px;
+        }
+
+        .neighbor-chip {
+            display: inline-block;
+            background: #333333;
+            border: 1px solid var(--color-border);
+            border-left: 3px solid var(--chip-color, var(--color-border));
+            border-radius: 3px;
+            color: var(--color-text);
+            cursor: pointer;
+            font-size: 10px;
+            margin: 0 4px 4px 0;
+            padding: 2px 6px;
+        }
+
+        .neighbor-chip:hover {
+            background: var(--color-blue);
+            color: #111111;
+        }
+
+        .analyzer-link {
+            display: inline-block;
+            margin-top: 10px;
+            text-decoration: none;
+        }
+
         .error {
             color: var(--color-red) !important;
         }
@@ -452,7 +493,22 @@
                 <label class="control-group"><input id="show-add" type="checkbox" checked> +1</label>
                 <label class="control-group"><input id="show-split" type="checkbox" checked> SPLIT+1</label>
                 <label class="control-group"><input id="show-permutation" type="checkbox" checked> PERMUTE</label>
+                <select id="permutation-mode" aria-label="Permutation links"
+                    title="Chain: each ruler links to the next with the same segments (keeps components, far fewer edges). All pairs: every two such rulers link.">
+                    <option value="chain" selected>CHAIN</option>
+                    <option value="clique">ALL PAIRS</option>
+                </select>
                 <button class="btn" id="apply" type="button">&gt;_ BUILD</button>
+                <label class="control-group"><input id="hide-isolated" type="checkbox"> HIDE ISOLATED</label>
+                <div class="control-group">
+                    <label for="color-mode">COLOR</label>
+                    <select id="color-mode">
+                        <option value="length" selected>LENGTH</option>
+                        <option value="segments">SEGMENTS</option>
+                        <option value="component">COMPONENT</option>
+                        <option value="degree">DEGREE</option>
+                    </select>
+                </div>
                 <div class="control-group">
                     <input id="search" type="search" placeholder="segments: 1,2,3" aria-label="Find ruler">
                     <button class="btn secondary" id="find" type="button">FIND</button>
@@ -510,8 +566,9 @@
                 <div class="stat-row"><span>Permutation edges</span><span id="stat-permutation">-</span></div>
                 <div class="stat-row"><span>Components</span><span id="stat-components">-</span></div>
                 <div class="stat-row"><span>Isolated nodes</span><span id="stat-isolated">-</span></div>
-                <p class="note">Rulers up to length 50 are available. The initial range is limited for smooth
-                    interaction; set the range to 1..50 to load every available ruler.</p>
+                <p class="note">The initial range is limited for smooth interaction. Ranges with more than
+                    60,000 rulers ask before drawing. HIDE ISOLATED drops rulers with no visible relation, which
+                    are most rulers at large lengths.</p>
             </section>
 
             <section class="panel">
@@ -520,16 +577,21 @@
                         segment</span></div>
                 <div class="legend-row"><span class="line split"></span><span class="arrow">→</span><span>Split a
                         segment, then add 1 to either part</span></div>
-                <div class="legend-row"><span class="line permutation"></span><span class="arrow">—</span><span>Any
-                        permutation of the segments</span></div>
+                <div class="legend-row"><span class="line permutation"></span><span class="arrow">—</span><span>Same
+                        segments in another order</span></div>
                 <p class="note">Rulers are matched after canonicalizing rotations and reflections, just as in the solver
                     output. Each length is fixed to a separate layer along the Y axis, with length increasing downward.
-                    Node color progresses from blue to green with total length.</p>
+                    With CHAIN, rulers with the same segments are linked in a chain rather than every pair, which keeps
+                    the same components with far fewer edges. Node color follows COLOR; the selected ruler is red and
+                    its neighbors white.</p>
             </section>
 
             <section class="panel">
                 <h2>[ DATA ]</h2>
-                <p class="note">Load a results file to graph rulers beyond length 50.</p>
+                <p class="note" id="data-source">Bundled rulers up to length 50.</p>
+                <p class="note">LOAD JSON reads a solver results file (or the output of
+                    tools/extract_solutions.py) to graph longer rulers. It is read in a background worker as a stream,
+                    so the 600 MB results files load without parsing them as one JSON value.</p>
                 <button class="btn secondary" id="choose-file" type="button">LOAD JSON</button>
                 <input id="file-input" type="file" accept="application/json,.json">
             </section>
@@ -543,8 +605,19 @@
         'use strict';
 
         const COLORS = { add: '#7cb2f0', split: '#7fe97f', permutation: '#efce73' };
+        const LINK_TYPES = ['add', 'split', 'permutation'];
         const LENGTH_SLICE_SPACING = 45;
-        const state = { allNodes: [], visibleNodes: [], visibleById: new Map(), links: [], graph: null, selected: null, worker: null };
+        // Ranges with more rulers than this ask before drawing
+        const CONFIRM_NODES = 60000;
+        // Larger graphs draw without arrows and with coarser spheres
+        const DETAILED_LINKS = 6000;
+        const state = {
+            packed: null,         // every ruler's segments as bytes, each ruler followed by a 0
+            byLength: new Map(),  // length -> { ranges: [[start, end), ...] in packed, count }
+            minLength: 1, maxLength: 1,
+            nodes: [], byKey: new Map(), allKeys: new Set(), signatureGroups: new Map(),
+            links: [], graph: null, selected: null, neighbors: new Set(), worker: null, pendingFind: null
+        };
         const $ = id => document.getElementById(id);
 
         function compareArrays(a, b) {
@@ -566,7 +639,6 @@
             return best;
         }
 
-        const rulerId = segments => canonicalize(segments).join(',');
         const formatNumber = number => number.toLocaleString('en-US');
         const endpointId = endpoint => typeof endpoint === 'object' ? endpoint.id : endpoint;
         const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]);
@@ -576,257 +648,454 @@
             $('status').classList.toggle('error', error);
         }
 
-        function flattenData(data) {
-            return Object.entries(data).flatMap(([length, record]) => record.rulers.map((segments, index) => ({
-                id: segments.join(','),
-                segments,
-                length: Number(length),
-                segmentCount: segments.length,
-                resultIndex: index + 1,
-                degree: 0,
-                inDegree: 0,
-                outDegree: 0,
-                permutationDegree: 0
-            })));
+        function showLoading(message) {
+            $('loading').textContent = `$ ${message}`;
+            $('loading').style.display = message ? 'flex' : 'none';
         }
 
-        async function loadData(data) {
-            state.allNodes = flattenData(data);
-            $('loading').style.display = 'none';
-            setStatus(`Loaded ${formatNumber(state.allNodes.length)} rulers. Building initial graph...`);
-            buildGraph();
+        // Runs in a Web Worker. Messages:
+        //   { type: 'parse', file }: streams a results JSON file and returns its rulers packed as bytes,
+        //     without parsing the file as one JSON value (the results files are ~600 MB).
+        //   { type: 'relations', packed, enabled, chain }: canonical keys of the packed rulers and the
+        //     links between them, as (source, target, type) index triples.
+        function graphWorker() {
+            // Canonical form (smallest rotation or reflection) as 'a,b,c'. It starts with the smallest
+            // segment, so only rotations starting there are compared, without building candidates.
+            function canonicalKey(seg) {
+                const n = seg.length;
+                let min = Infinity;
+                for (let i = 0; i < n; i++) if (seg[i] < min) min = seg[i];
+                let bestStart = -1, bestDir = 1;
+                for (let s = 0; s < n; s++) {
+                    if (seg[s] !== min) continue;
+                    for (let d = 1; d >= -1; d -= 2) {
+                        if (bestStart < 0) { bestStart = s; bestDir = d; continue; }
+                        let c = 0;
+                        for (let i = 1; i < n && c === 0; i++) {
+                            c = seg[(s + d * i + n) % n] - seg[(bestStart + bestDir * i + n) % n];
+                        }
+                        if (c < 0) { bestStart = s; bestDir = d; }
+                    }
+                }
+                let key = '';
+                for (let i = 0; i < n; i++) key += (i ? ',' : '') + seg[(bestStart + bestDir * i + n) % n];
+                return key;
+            }
+
+            function relations({ packed, enabled, chain }) {
+                const rulers = [], lengths = [], ordinals = [];
+                const perLength = new Map();
+                let start = 0, sum = 0;
+                for (let i = 0; i < packed.length; i++) {
+                    if (packed[i]) { sum += packed[i]; continue; }
+                    rulers.push(packed.subarray(start, i));
+                    lengths.push(sum);
+                    const ordinal = (perLength.get(sum) || 0) + 1;
+                    perLength.set(sum, ordinal);
+                    ordinals.push(ordinal);
+                    start = i + 1;
+                    sum = 0;
+                }
+                const keys = rulers.map(canonicalKey);
+                const index = new Map(keys.map((key, i) => [key, i]));
+                const links = [];
+                const seen = new Set();
+                const link = (source, candidate, type) => {
+                    const target = index.get(canonicalKey(candidate));
+                    if (target === undefined || seen.has(target * 3 + type)) return;
+                    seen.add(target * 3 + type);
+                    links.push(source, target, type);
+                };
+
+                for (let r = 0; r < rulers.length; r++) {
+                    // Both edits make a ruler one longer; skip rulers whose L+1 is not shown
+                    if (!perLength.has(lengths[r] + 1)) continue;
+                    const ruler = rulers[r], n = ruler.length;
+                    seen.clear();
+                    if (enabled.add) {
+                        for (let i = 0; i < n; i++) {
+                            if (ruler[i] === 255) continue;
+                            const changed = ruler.slice();
+                            changed[i]++;
+                            link(r, changed, 0);
+                        }
+                    }
+                    if (enabled.split) {
+                        // Segment s becomes a, b with a + b = s + 1
+                        for (let i = 0; i < n; i++) {
+                            for (let a = 1; a <= ruler[i] && ruler[i] > 1; a++) {
+                                const changed = new Uint8Array(n + 1);
+                                changed.set(ruler.subarray(0, i));
+                                changed[i] = a;
+                                changed[i + 1] = ruler[i] + 1 - a;
+                                changed.set(ruler.subarray(i + 1), i + 2);
+                                link(r, changed, 1);
+                            }
+                        }
+                    }
+                }
+
+                if (enabled.permutation) {
+                    const groups = new Map();
+                    rulers.forEach((ruler, r) => {
+                        const signature = Array.from(ruler).sort((a, b) => a - b).join(',');
+                        if (!groups.has(signature)) groups.set(signature, []);
+                        groups.get(signature).push(r);
+                    });
+                    for (const group of groups.values()) {
+                        for (let i = 0; i < group.length; i++) {
+                            if (chain) {
+                                if (i + 1 < group.length) links.push(group[i], group[i + 1], 2);
+                            } else {
+                                for (let j = i + 1; j < group.length; j++) links.push(group[i], group[j], 2);
+                            }
+                        }
+                    }
+                }
+
+                const result = {
+                    keys, lengths: Uint16Array.from(lengths), ordinals: Int32Array.from(ordinals),
+                    links: Int32Array.from(links)
+                };
+                self.postMessage({ type: 'relations', result }, [result.lengths.buffer, result.ordinals.buffer, result.links.buffer]);
+            }
+
+            async function parse({ file }) {
+                let out = new Uint8Array(1 << 24), size = 0;
+                const push = value => {
+                    if (size === out.length) {
+                        const grown = new Uint8Array(out.length * 2);
+                        grown.set(out);
+                        out = grown;
+                    }
+                    out[size++] = value;
+                };
+                const QUOTE = 34, OPEN = 91, CLOSE = 93, COMMA = 44, ZERO = 48, NINE = 57;
+                let inString = false, key = '', lastKey = '';
+                let completed = true, skipped = 0;
+                let depth = 0, keep = false, number = 0, hasNumber = false, rulerLength = 0;
+                let read = 0, lastReport = 0;
+                const reader = file.stream().getReader();
+                for (; ;) {
+                    const { done, value: chunk } = await reader.read();
+                    if (done) break;
+                    for (let i = 0; i < chunk.length; i++) {
+                        const c = chunk[i];
+                        if (inString) {
+                            if (c === QUOTE) { inString = false; lastKey = key; }
+                            else if (key.length < 32) key += String.fromCharCode(c);
+                            continue;
+                        }
+                        if (depth > 0) {
+                            // Inside a "rulers": [[...], ...] array
+                            if (c >= ZERO && c <= NINE) {
+                                number = number * 10 + c - ZERO;
+                                hasNumber = true;
+                                continue;
+                            }
+                            if (hasNumber && (c === COMMA || c === CLOSE)) {
+                                if (number < 1 || number > 255) throw new Error(`segment ${number} is outside 1..255`);
+                                if (keep) push(number);
+                                rulerLength++;
+                                number = 0;
+                                hasNumber = false;
+                            }
+                            if (c === OPEN) depth++;
+                            else if (c === CLOSE) {
+                                if (depth === 2 && rulerLength) { if (keep) push(0); else skipped++; rulerLength = 0; }
+                                depth--;
+                            }
+                            continue;
+                        }
+                        if (c === QUOTE) { inString = true; key = ''; }
+                        else if (c === OPEN && lastKey === 'rulers') {
+                            depth = 1;
+                            keep = completed;
+                            completed = true;
+                            lastKey = '';
+                        } else if (lastKey === 'completed' && (c === 116 || c === 102)) {
+                            completed = c === 116; // 't' or 'f'
+                            lastKey = '';
+                        } else if (c === COMMA || c === 123) lastKey = '';
+                    }
+                    read += chunk.length;
+                    if (read - lastReport > 32e6) {
+                        lastReport = read;
+                        self.postMessage({ type: 'progress', read, total: file.size });
+                    }
+                }
+                const packed = out.slice(0, size);
+                self.postMessage({ type: 'parsed', packed, skipped }, [packed.buffer]);
+            }
+
+            self.onmessage = event => {
+                const handlers = { parse, relations };
+                Promise.resolve(handlers[event.data.type](event.data))
+                    .catch(error => self.postMessage({ type: 'error', message: error.message }));
+            };
+        }
+
+        function startWorker(onMessage) {
+            const blob = new Blob([`(${graphWorker.toString()})()`], { type: 'text/javascript' });
+            const url = URL.createObjectURL(blob);
+            const worker = new Worker(url);
+            URL.revokeObjectURL(url);
+            worker.onmessage = event => {
+                if (event.data.type === 'error') {
+                    worker.terminate();
+                    showLoading('');
+                    setStatus(`Worker failed: ${event.data.message}`, true);
+                } else onMessage(event.data, worker);
+            };
+            worker.onerror = event => {
+                showLoading('');
+                setStatus(`Worker failed: ${event.message}`, true);
+            };
+            return worker;
+        }
+
+        // Index packed rulers by length. Rulers of one length are usually stored together.
+        function setData(packed, source) {
+            const byLength = new Map();
+            let start = 0, sum = 0, total = 0;
+            for (let i = 0; i < packed.length; i++) {
+                if (packed[i]) { sum += packed[i]; continue; }
+                if (!byLength.has(sum)) byLength.set(sum, { ranges: [], count: 0 });
+                const entry = byLength.get(sum);
+                const last = entry.ranges[entry.ranges.length - 1];
+                if (last && last[1] === start) last[1] = i + 1;
+                else entry.ranges.push([start, i + 1]);
+                entry.count++;
+                total++;
+                start = i + 1;
+                sum = 0;
+            }
+            if (!total) throw new Error('no rulers found');
+            state.packed = packed;
+            state.byLength = byLength;
+            state.minLength = Math.min(...byLength.keys());
+            state.maxLength = Math.max(...byLength.keys());
+            for (const id of ['min-length', 'max-length']) {
+                $(id).min = state.minLength;
+                $(id).max = state.maxLength;
+            }
+            $('data-source').textContent = `${source}: ${formatNumber(total)} rulers, lengths ${state.minLength}..${state.maxLength}.`;
         }
 
         async function loadBundledData() {
             const encoded = $('bundled-ruler-data').textContent.trim();
             const compressed = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
             const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
-            const packed = new Uint8Array(await new Response(stream).arrayBuffer());
-            const rulersAtLength = new Map();
-            const nodes = [];
-            let segments = [];
-
-            for (const value of packed) {
-                if (value !== 0) {
-                    segments.push(value);
-                    continue;
-                }
-                const length = segments.reduce((sum, segment) => sum + segment, 0);
-                const resultIndex = (rulersAtLength.get(length) || 0) + 1;
-                rulersAtLength.set(length, resultIndex);
-                nodes.push({
-                    id: segments.join(','), segments, length, resultIndex,
-                    segmentCount: segments.length, degree: 0, inDegree: 0, outDegree: 0, permutationDegree: 0
-                });
-                segments = [];
-            }
-
-            state.allNodes = nodes;
-            $('loading').style.display = 'none';
-            setStatus(`Loaded ${formatNumber(nodes.length)} bundled rulers. Building initial graph...`);
+            setData(new Uint8Array(await new Response(stream).arrayBuffer()), 'Bundled');
+            $('min-length').value = state.minLength;
+            $('max-length').value = Math.min(25, state.maxLength);
             buildGraph();
         }
 
-        function workerSource() {
-            return `
-                function compare(a, b) {
-                    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
-                    return 0;
+        function loadFile(file) {
+            if (state.worker) state.worker.terminate();
+            showLoading(`READING ${file.name}...`);
+            setStatus(`Reading ${file.name} in a background worker...`);
+            state.worker = startWorker((message, worker) => {
+                if (message.type === 'progress') {
+                    showLoading(`READING ${file.name}: ${Math.round(100 * message.read / message.total)}%`);
+                    return;
                 }
-                function canonical(a) {
-                    let best = a.slice();
-                    const reversed = a.slice().reverse();
-                    for (const sequence of [a, reversed]) {
-                        for (let offset = 0; offset < sequence.length; offset++) {
-                            const candidate = sequence.slice(offset).concat(sequence.slice(0, offset));
-                            if (compare(candidate, best) < 0) best = candidate;
-                        }
-                    }
-                    return best.join(',');
+                worker.terminate();
+                state.worker = null;
+                try {
+                    setData(message.packed, file.name);
+                } catch (error) {
+                    showLoading('');
+                    setStatus(`Could not read ${file.name}: ${error.message}`, true);
+                    return;
                 }
-                self.onmessage = event => {
-                    const { nodes, enabled } = event.data;
-                    const ids = new Set(nodes.map(node => node.id));
-                    const links = [];
-                    const seen = new Set();
-                    function addLink(source, target, type, undirected) {
-                        if (!ids.has(target) || source === target) return;
-                        let a = source, b = target;
-                        if (undirected && b < a) [a, b] = [b, a];
-                        const key = type + '|' + a + '|' + b;
-                        if (seen.has(key)) return;
-                        seen.add(key);
-                        links.push({ source: a, target: b, type });
-                    }
-                    for (const node of nodes) {
-                        const ruler = node.segments;
-                        if (enabled.add) {
-                            for (let i = 0; i < ruler.length; i++) {
-                                const changed = ruler.slice();
-                                changed[i]++;
-                                addLink(node.id, canonical(changed), 'add', false);
-                            }
-                        }
-                        if (enabled.split) {
-                            for (let i = 0; i < ruler.length; i++) {
-                                for (let left = 1; left < ruler[i]; left++) {
-                                    const right = ruler[i] - left;
-                                    const first = ruler.slice();
-                                    first.splice(i, 1, left + 1, right);
-                                    addLink(node.id, canonical(first), 'split', false);
-                                    const second = ruler.slice();
-                                    second.splice(i, 1, left, right + 1);
-                                    addLink(node.id, canonical(second), 'split', false);
-                                }
-                            }
-                        }
-                    }
-                    if (enabled.permutation) {
-                        const permutationGroups = new Map();
-                        for (const node of nodes) {
-                            const signature = node.segments.slice().sort((a, b) => a - b).join(',');
-                            if (!permutationGroups.has(signature)) permutationGroups.set(signature, []);
-                            permutationGroups.get(signature).push(node.id);
-                        }
-                        for (const group of permutationGroups.values()) {
-                            for (let i = 0; i < group.length; i++) {
-                                for (let j = i + 1; j < group.length; j++) {
-                                    addLink(group[i], group[j], 'permutation', true);
-                                }
-                            }
-                        }
-                    }
-                    self.postMessage(links);
-                };
-            `;
+                if (message.skipped) {
+                    $('data-source').textContent += ` Skipped ${formatNumber(message.skipped)} rulers of unfinished lengths.`;
+                }
+                buildGraph();
+            });
+            state.worker.postMessage({ type: 'parse', file });
         }
 
-        function buildGraph() {
-            if (!state.allNodes.length) return;
-            let min = Math.max(1, Math.min(50, Number($('min-length').value) || 1));
-            let max = Math.max(1, Math.min(50, Number($('max-length').value) || 50));
+        function readRange() {
+            const clamp = value => Math.max(state.minLength, Math.min(state.maxLength, value));
+            let min = clamp(Number($('min-length').value) || state.minLength);
+            let max = clamp(Number($('max-length').value) || state.maxLength);
             if (min > max) [min, max] = [max, min];
             $('min-length').value = min;
             $('max-length').value = max;
+            return { min, max };
+        }
+
+        function buildGraph() {
+            if (!state.packed) return;
+            const { min, max } = readRange();
+            const entries = [];
+            for (let length = min; length <= max; length++) {
+                if (state.byLength.has(length)) entries.push(state.byLength.get(length));
+            }
+            const count = entries.reduce((sum, entry) => sum + entry.count, 0);
+            if (count > CONFIRM_NODES && !confirm(`Lengths ${min}..${max} have ${formatNumber(count)} rulers. ` +
+                'Graphs this large are slow to lay out and draw. Build anyway?')) {
+                state.pendingFind = null;
+                return;
+            }
+            const ranges = entries.flatMap(entry => entry.ranges);
+            const packed = new Uint8Array(ranges.reduce((sum, [start, end]) => sum + end - start, 0));
+            let offset = 0;
+            for (const [start, end] of ranges) {
+                packed.set(state.packed.subarray(start, end), offset);
+                offset += end - start;
+            }
 
             if (state.worker) state.worker.terminate();
-            const centerLength = (min + max) / 2;
-            state.visibleNodes = state.allNodes
-                .filter(node => node.length >= min && node.length <= max)
-                .map(node => ({
-                    ...node,
-                    fy: -(node.length - centerLength) * LENGTH_SLICE_SPACING
-                }));
-            state.visibleById = new Map(state.visibleNodes.map(node => [node.id, node]));
-            state.selected = null;
-            $('selection').innerHTML = '<span class="empty">Click a node to inspect its ruler.</span>';
-            $('loading').style.display = 'flex';
-            $('loading').textContent = `$ DERIVING RELATIONSHIPS FOR ${formatNumber(state.visibleNodes.length)} NODES...`;
+            showLoading(`DERIVING RELATIONSHIPS FOR ${formatNumber(count)} NODES...`);
             setStatus('Computing canonical relationships in a background worker...');
-
-            const blob = new Blob([workerSource()], { type: 'text/javascript' });
-            const workerUrl = URL.createObjectURL(blob);
-            state.worker = new Worker(workerUrl);
-            URL.revokeObjectURL(workerUrl);
-            state.worker.onmessage = event => {
-                state.links = event.data;
-                state.worker.terminate();
+            state.worker = startWorker((message, worker) => {
+                worker.terminate();
                 state.worker = null;
-                finishGraph();
-            };
-            state.worker.onerror = event => {
-                $('loading').style.display = 'none';
-                setStatus(`Relationship worker failed: ${event.message}`, true);
-            };
+                finishGraph(message.result, min, max);
+            });
             state.worker.postMessage({
-                nodes: state.visibleNodes.map(({ id, segments }) => ({ id, segments })),
+                type: 'relations',
+                packed,
                 enabled: {
                     add: $('show-add').checked,
                     split: $('show-split').checked,
                     permutation: $('show-permutation').checked
-                }
-            });
+                },
+                chain: $('permutation-mode').value === 'chain'
+            }, [packed.buffer]);
         }
 
-        function analyzeComponents() {
-            const adjacency = new Map(state.visibleNodes.map(node => [node.id, []]));
-            for (const link of state.links) {
-                adjacency.get(link.source).push(link.target);
-                adjacency.get(link.target).push(link.source);
-                const source = state.visibleById.get(link.source);
-                const target = state.visibleById.get(link.target);
+        // Components with union-find over node indices
+        function findComponents(count, links) {
+            const parent = new Int32Array(count).map((_, i) => i);
+            const root = i => {
+                while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+                return i;
+            };
+            for (let i = 0; i < links.length; i += 3) parent[root(links[i])] = root(links[i + 1]);
+            const roots = new Int32Array(count).map((_, i) => root(i));
+            const sizes = new Map();
+            for (const r of roots) sizes.set(r, (sizes.get(r) || 0) + 1);
+            const ids = new Map();
+            for (const r of roots) if (!ids.has(r)) ids.set(r, ids.size + 1);
+            return { roots, sizes, ids };
+        }
+
+        function finishGraph({ keys, lengths, ordinals, links }, min, max) {
+            const centerLength = (min + max) / 2;
+            const nodes = keys.map((key, i) => {
+                const segments = key.split(',').map(Number);
+                return {
+                    id: key, segments, length: lengths[i], segmentCount: segments.length, resultIndex: ordinals[i],
+                    signature: segments.slice().sort((a, b) => a - b).join(','),
+                    fy: -(lengths[i] - centerLength) * LENGTH_SLICE_SPACING,
+                    degree: 0, inDegree: 0, outDegree: 0, permutationDegree: 0, adjacent: []
+                };
+            });
+            for (let i = 0; i < links.length; i += 3) {
+                const source = nodes[links[i]], target = nodes[links[i + 1]], type = LINK_TYPES[links[i + 2]];
                 source.degree++;
                 target.degree++;
-                if (link.type === 'permutation') {
+                if (type === 'permutation') {
                     source.permutationDegree++;
                     target.permutationDegree++;
                 } else {
                     source.outDegree++;
                     target.inDegree++;
                 }
+                source.adjacent.push({ node: target, type, direction: 'out' });
+                target.adjacent.push({ node: source, type, direction: 'in' });
             }
+            const { roots, sizes, ids } = findComponents(nodes.length, links);
+            nodes.forEach((node, i) => {
+                node.component = ids.get(roots[i]);
+                node.componentSize = sizes.get(roots[i]);
+            });
+            const isolated = nodes.filter(node => node.degree === 0).length;
+            let permutations = 0, maxDegree = 1;
+            for (let i = 2; i < links.length; i += 3) if (links[i] === 2) permutations++;
+            for (const node of nodes) maxDegree = Math.max(maxDegree, node.degree);
 
-            let component = 0;
-            let isolated = 0;
-            const visited = new Set();
-            for (const node of state.visibleNodes) {
-                if (visited.has(node.id)) continue;
-                component++;
-                const stack = [node.id];
-                const members = [];
-                visited.add(node.id);
-                while (stack.length) {
-                    const id = stack.pop();
-                    members.push(id);
-                    for (const neighbor of adjacency.get(id)) {
-                        if (!visited.has(neighbor)) { visited.add(neighbor); stack.push(neighbor); }
-                    }
-                }
-                if (members.length === 1) isolated++;
-                for (const id of members) {
-                    const member = state.visibleById.get(id);
-                    member.component = component;
-                    member.componentSize = members.length;
-                }
+            state.allKeys = new Set(keys);
+            state.nodes = $('hide-isolated').checked ? nodes.filter(node => node.degree > 0) : nodes;
+            state.byKey = new Map(state.nodes.map(node => [node.id, node]));
+            state.signatureGroups = new Map();
+            for (const node of state.nodes) {
+                if (!state.signatureGroups.has(node.signature)) state.signatureGroups.set(node.signature, []);
+                state.signatureGroups.get(node.signature).push(node);
             }
-            return { component, isolated };
-        }
+            state.links = [];
+            for (let i = 0; i < links.length; i += 3) {
+                state.links.push({ source: keys[links[i]], target: keys[links[i + 1]], type: LINK_TYPES[links[i + 2]] });
+            }
+            state.colorRange = { min, max, maxDegree };
+            state.selected = null;
+            state.neighbors = new Set();
+            $('selection').innerHTML = '<span class="empty">Click a node to inspect its ruler.</span>';
 
-        function nodeColor(node) {
-            if (state.selected && state.selected.id === node.id) return '#f08080';
-            const min = Number($('min-length').value);
-            const max = Number($('max-length').value);
-            const t = max === min ? 0.5 : (node.length - min) / (max - min);
-            const start = [124, 178, 240], end = [127, 233, 127];
-            return `rgb(${start.map((value, index) => Math.round(value + (end[index] - value) * t)).join(',')})`;
-        }
-
-        function finishGraph() {
-            const components = analyzeComponents();
-            const directed = state.links.filter(link => link.type !== 'permutation').length;
-            const permutations = state.links.length - directed;
-            $('stat-nodes').textContent = formatNumber(state.visibleNodes.length);
-            $('stat-directed').textContent = formatNumber(directed);
+            $('stat-nodes').textContent = formatNumber(state.nodes.length) +
+                (state.nodes.length < nodes.length ? ` of ${formatNumber(nodes.length)}` : '');
+            $('stat-directed').textContent = formatNumber(links.length / 3 - permutations);
             $('stat-permutation').textContent = formatNumber(permutations);
-            $('stat-components').textContent = formatNumber(components.component);
-            $('stat-isolated').textContent = formatNumber(components.isolated);
+            $('stat-components').textContent = formatNumber(ids.size);
+            $('stat-isolated').textContent = formatNumber(isolated);
 
             if (!state.graph) initializeGraph();
             if (!state.graph) {
-                $('loading').style.display = 'none';
+                showLoading('');
                 return;
             }
+            const detailed = state.links.length <= DETAILED_LINKS;
+            state.graph
+                .nodeResolution(state.nodes.length > 20000 ? 4 : 8)
+                .linkDirectionalArrowLength(link => detailed && link.type !== 'permutation' ? 3.2 : 0);
             const charge = state.graph.d3Force('charge');
-            if (charge) charge.strength(state.visibleNodes.length > 10000 ? -12 : -38);
+            if (charge) charge.strength(state.nodes.length > 10000 ? -12 : -38);
             const linkForce = state.graph.d3Force('link');
             if (linkForce) linkForce.distance(link => link.type === 'permutation' ? 24 : 34);
             // Supplying graph data starts the simulation. Reheating it before the
             // library has initialized its new layout leaves the renderer with no
             // layout to tick and produces an empty viewport.
-            state.graph.graphData({ nodes: state.visibleNodes, links: state.links });
-            $('loading').style.display = 'none';
-            setStatus(`Graph ready: ${formatNumber(state.visibleNodes.length)} nodes, ${formatNumber(state.links.length)} edges.`);
+            state.graph.graphData({ nodes: state.nodes, links: state.links });
+            showLoading('');
+            setStatus(`Graph ready: ${formatNumber(state.nodes.length)} nodes, ${formatNumber(state.links.length)} edges.`);
+
+            if (state.pendingFind) {
+                const { text, rebuild } = state.pendingFind;
+                state.pendingFind = null;
+                findRuler(text, rebuild);
+            }
         }
+
+        function mix(start, end, t) {
+            return `rgb(${start.map((value, index) => Math.round(value + (end[index] - value) * t)).join(',')})`;
+        }
+
+        const SEGMENT_PALETTE = ['#7cb2f0', '#7fe97f', '#efce73', '#f0a07c', '#d8b4fe', '#99f6e4', '#fbcfe8', '#fdba74',
+            '#a5f3fc', '#d9f99d', '#e9d5ff', '#fecdd3', '#bae6fd'];
+
+        function nodeColor(node) {
+            if (state.selected && state.selected.id === node.id) return '#f08080';
+            if (state.neighbors.has(node.id)) return '#ffffff';
+            const { min, max, maxDegree } = state.colorRange;
+            switch ($('color-mode').value) {
+                case 'segments':
+                    return SEGMENT_PALETTE[node.segmentCount % SEGMENT_PALETTE.length];
+                case 'component':
+                    return node.componentSize === 1 ? '#666666' : `hsl(${(node.component * 137.508) % 360}, 70%, 65%)`;
+                case 'degree':
+                    return mix([90, 90, 90], [239, 206, 115], Math.log1p(node.degree) / Math.log1p(maxDegree));
+                default:
+                    return mix([124, 178, 240], [127, 233, 127], max === min ? 0.5 : (node.length - min) / (max - min));
+            }
+        }
+
+        const touchesSelection = link => state.selected &&
+            (endpointId(link.source) === state.selected.id || endpointId(link.target) === state.selected.id);
 
         function initializeGraph() {
             if (typeof ForceGraph3D !== 'function') {
@@ -838,15 +1107,15 @@
                 .showNavInfo(false)
                 .nodeColor(nodeColor)
                 .nodeVal(node => 1.7 + Math.min(5, Math.sqrt(node.degree)))
-                .nodeResolution(8)
                 .nodeLabel(node => `<b style="color:#7cb2f0">[${escapeHtml(node.segments.join(', '))}]</b><br>Length ${node.length} // ${node.segmentCount} segments<br>Degree ${node.degree}`)
                 .linkColor(link => COLORS[link.type])
                 .linkOpacity(0.34)
-                .linkWidth(link => state.selected && (endpointId(link.source) === state.selected.id || endpointId(link.target) === state.selected.id) ? 2.5 : 0.65)
-                .linkDirectionalArrowLength(link => link.type === 'permutation' ? 0 : 3.2)
+                // Width 0 draws plain lines; any other width draws a cylinder mesh per link, which
+                // is far slower with many links, so only the selected ruler's links get a width
+                .linkWidth(link => touchesSelection(link) ? 2.5 : 0)
                 .linkDirectionalArrowRelPos(0.93)
                 .linkDirectionalArrowColor(link => COLORS[link.type])
-                .onNodeClick(selectNode)
+                .onNodeClick(node => selectNode(node))
                 .onBackgroundClick(() => $('graph').focus());
 
             state.graph.controls().enableDamping = true;
@@ -860,8 +1129,23 @@
             state.graph.width($('graph').clientWidth).height($('graph').clientHeight);
         }
 
-        function selectNode(node) {
+        function chips(title, entries) {
+            if (!entries.length) return '';
+            const shown = entries.slice(0, 40);
+            return `<div class="neighbor-group"><h3>${title} (${entries.length})</h3>` +
+                shown.map(({ node, type }) => `<span class="neighbor-chip" data-id="${escapeHtml(node.id)}"
+                    style="--chip-color:${COLORS[type]}" title="${type}">[${escapeHtml(node.id)}]</span>`).join('') +
+                (entries.length > shown.length ? `<span class="empty">+ ${entries.length - shown.length} more</span>` : '') +
+                '</div>';
+        }
+
+        function selectNode(node, fly = true) {
             state.selected = node;
+            state.neighbors = new Set(node.adjacent.map(entry => entry.node.id));
+            const shorter = node.adjacent.filter(entry => entry.direction === 'in' && entry.type !== 'permutation');
+            const longer = node.adjacent.filter(entry => entry.direction === 'out' && entry.type !== 'permutation');
+            const sameSegments = (state.signatureGroups.get(node.signature) || [])
+                .filter(other => other !== node).map(other => ({ node: other, type: 'permutation' }));
             $('selection').innerHTML = `
                 <div class="segments">[${escapeHtml(node.segments.join(', '))}]</div>
                 <div class="stat-row"><span>Total length</span><span>${node.length}</span></div>
@@ -870,9 +1154,24 @@
                 <div class="stat-row"><span>Incoming directed</span><span>${node.inDegree}</span></div>
                 <div class="stat-row"><span>Outgoing directed</span><span>${node.outDegree}</span></div>
                 <div class="stat-row"><span>Permutation neighbors</span><span>${node.permutationDegree}</span></div>
-                <div class="stat-row"><span>Component</span><span>${node.component} (${formatNumber(node.componentSize)} nodes)</span></div>`;
+                <div class="stat-row"><span>Component</span><span>${node.component} (${formatNumber(node.componentSize)} node${node.componentSize === 1 ? "" : "s"})</span></div>
+                ${chips(`FROM L=${node.length - 1}`, shorter)}
+                ${chips(`TO L=${node.length + 1}`, longer)}
+                ${chips('SAME SEGMENTS, OTHER ORDER', sameSegments)}
+                <a class="btn secondary analyzer-link" href="index.html#${node.id}">OPEN IN ANALYZER</a>`;
+            history.replaceState(null, '', `#find=${node.id}`);
             state.graph.nodeColor(state.graph.nodeColor()).linkWidth(state.graph.linkWidth());
 
+            if (fly) flyTo(node);
+        }
+
+        function flyTo(node) {
+            // Right after a build the layout has not placed the node yet; flying to an undefined
+            // position would leave the camera at NaN and the view empty
+            if (node.x === undefined) {
+                setTimeout(() => { if (state.selected === node) flyTo(node); }, 200);
+                return;
+            }
             const distance = 300;
             const magnitude = Math.hypot(node.x || 0, node.y || 0, node.z || 0) || 1;
             state.graph.cameraPosition({
@@ -882,21 +1181,37 @@
             }, node, 700);
         }
 
-        function findRuler() {
-            const values = $('search').value.match(/\d+/g)?.map(Number);
+        // Focus a ruler given as text such as '1,2,3'. When it is outside the visible lengths, the
+        // range moves to its length and neighbors (once).
+        function findRuler(text = $('search').value, allowRebuild = true) {
+            const values = text.match(/\d+/g)?.map(Number);
             if (!values?.length || values.some(value => value < 1)) {
                 setStatus('Enter positive segment lengths, for example: 1,2,3.', true);
                 return;
             }
-            const id = rulerId(values);
-            const node = state.visibleById.get(id);
-            if (!node) {
-                const known = state.allNodes.some(candidate => candidate.id === id);
-                setStatus(known ? 'Ruler exists, but is outside the visible length range.' : 'No matching solution ruler was found.', true);
+            const id = canonicalize(values).join(',');
+            const length = values.reduce((sum, value) => sum + value, 0);
+            const node = state.byKey.get(id);
+            if (node) {
+                selectNode(node);
+                setStatus(`Focused canonical ruler [${node.segments.join(', ')}].`);
                 return;
             }
-            selectNode(node);
-            setStatus(`Focused canonical ruler [${node.segments.join(', ')}].`);
+            const { min, max } = readRange();
+            if (allowRebuild && state.byLength.has(length) && (length < min || length > max)) {
+                $('min-length').value = Math.max(state.minLength, length - 1);
+                $('max-length').value = Math.min(state.maxLength, length + 1);
+                state.pendingFind = { text: id, rebuild: false };
+                buildGraph();
+                return;
+            }
+            if (state.allKeys.has(id)) {
+                setStatus('Ruler is a solution but has no visible relation; clear HIDE ISOLATED to show it.', true);
+            } else if (length > state.maxLength) {
+                setStatus(`No data beyond length ${state.maxLength}; LOAD JSON to graph longer rulers.`, true);
+            } else {
+                setStatus(`[${id}] is not a minimal complete ruler of length ${length}.`, true);
+            }
         }
 
         function moveCamera(key) {
@@ -963,8 +1278,16 @@
         }
 
         $('apply').addEventListener('click', buildGraph);
-        $('find').addEventListener('click', findRuler);
+        for (const id of ['min-length', 'max-length']) {
+            $(id).addEventListener('keydown', event => { if (event.key === 'Enter') buildGraph(); });
+        }
+        $('color-mode').addEventListener('change', () => state.graph?.nodeColor(state.graph.nodeColor()));
+        $('find').addEventListener('click', () => findRuler());
         $('search').addEventListener('keydown', event => { if (event.key === 'Enter') findRuler(); });
+        $('selection').addEventListener('click', event => {
+            const node = state.byKey.get(event.target.closest('.neighbor-chip')?.dataset.id);
+            if (node) selectNode(node);
+        });
         $('reset-view').addEventListener('click', () => state.graph?.zoomToFit(800, 30));
         $('graph').addEventListener('keydown', event => {
             const keyByCode = {
@@ -982,14 +1305,21 @@
             }
         });
         $('choose-file').addEventListener('click', () => $('file-input').click());
-        $('file-input').addEventListener('change', async event => {
-            try { await loadData(JSON.parse(await event.target.files[0].text())); }
-            catch (error) { setStatus(`Could not read JSON: ${error.message}`, true); }
+        $('file-input').addEventListener('change', event => {
+            if (event.target.files[0]) loadFile(event.target.files[0]);
+            event.target.value = '';
         });
+
+        // A link such as solution_graph.html#find=1,2,3 focuses that ruler
+        const hashFind = decodeURIComponent(location.hash).match(/^#find=([\d,]+)$/)?.[1];
+        if (hashFind) {
+            $('search').value = hashFind;
+            state.pendingFind = { text: hashFind, rebuild: true };
+        }
 
         loadBundledData()
             .catch(error => {
-                $('loading').style.display = 'none';
+                showLoading('');
                 setStatus(`Could not decode bundled ruler data (${error.message}).`, true);
             });
     </script>

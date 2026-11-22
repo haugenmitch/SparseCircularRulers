@@ -178,4 +178,7 @@ A boundary with zero forced crossings is a place where the circle can be cut int
 | `compare_timing.py` | Timing comparison across results files (reads only metadata). |
 | `requirements.txt` | numpy, matplotlib. |
 
-The interactive browsers in `tools/visualizers/` (`index.html` for single rulers, `solution_graph.html` for the 3D relation graph) are separate and unchanged.
+The interactive browsers in `tools/visualizers/` are separate and open straight from disk:
+
+- `index.html` analyzes one ruler: dial, arc matrix, measured distances with how many arcs measure each, and the complete rulers one edit away grouped by length. `index.html#1,3,2,7` opens a ruler, and minimality is checked against the solved counts up to L = 131.
+- `solution_graph.html` draws the one-edit relation graph in 3D from bundled rulers up to L = 50. LOAD JSON streams a full results file (the 632 MB v0.11.0 file loads in about 4 s) and skips unfinished lengths. `solution_graph.html#find=1,3,10,2,5` focuses a ruler, moving to its lengths if needed.
