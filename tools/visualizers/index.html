@@ -5,36 +5,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sparse Circular Ruler Visualizer</title>
+    <link rel="stylesheet" href="common.css">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
-
-        /* Color definitions */
-        :root {
-            --bg-body: #404040;
-            --bg-card: #262626;
-            --bg-input: #1a1a1a;
-            --bg-header: #2e2e2e;
-
-            --color-text: #f0f0f0;
-            --color-red: #f08080;
-            --color-green: #7fe97f;
-            --color-blue: #7cb2f0;
-            --color-muted: #888888;
-            --color-border: #555555;
-        }
-
         * {
-            box-sizing: border-box;
             margin: 0;
             padding: 0;
         }
 
         body {
-            background-color: var(--bg-body);
-            color: var(--color-text);
-            font-family: 'JetBrains Mono', monospace;
             padding: 30px 15px;
-            line-height: 1.5;
         }
 
         .container {
@@ -535,17 +514,18 @@
         }
 
         /* Graph Panel Styling */
+        /* Link color (stroke attribute) shows the edit, as in solution_graph.html */
         .graph-link {
-            stroke: #444444;
             stroke-width: 1.5;
             stroke-dasharray: 3, 3;
-            transition: stroke 0.2s, stroke-width 0.2s;
+            opacity: 0.55;
+            transition: opacity 0.2s, stroke-width 0.2s;
         }
 
         .graph-link.highlighted {
-            stroke: var(--color-blue);
             stroke-width: 3;
             stroke-dasharray: none;
+            opacity: 1;
         }
 
         .graph-node-group {
@@ -643,6 +623,14 @@
             background-color: var(--color-blue);
         }
 
+        .legend-line {
+            display: inline-block;
+            width: 22px;
+            height: 3px;
+            margin: 0 4px 0 12px;
+            vertical-align: 3px;
+        }
+
         /* Footer */
         .footer {
             margin-top: 30px;
@@ -668,24 +656,6 @@
             color: var(--color-muted);
         }
 
-        /* Scrollbar styles */
-        ::-webkit-scrollbar {
-            width: 8px;
-            height: 8px;
-        }
-
-        ::-webkit-scrollbar-track {
-            background: var(--bg-card);
-        }
-
-        ::-webkit-scrollbar-thumb {
-            background: var(--color-border);
-            border-radius: 4px;
-        }
-
-        ::-webkit-scrollbar-thumb:hover {
-            background: var(--color-blue);
-        }
     </style>
 </head>
 
@@ -846,6 +816,10 @@
                 Complete rulers one edit away (click to explore):
                 <span class="legend-swatch complete-minimal"></span> minimal
                 <span class="legend-swatch complete-not-minimal"></span> complete, not minimal
+                <br>Links:
+                <span class="legend-line" style="background:#7cb2f0"></span> add / subtract 1
+                <span class="legend-line" style="background:#7fe97f"></span> split (+1) / merge (−1)
+                <span class="legend-line" style="background:#888888"></span> split / merge, same length
             </div>
             <div class="visualizer-container" style="height: 520px; display: block; overflow: auto;">
                 <svg id="exploration-svg" viewBox="0 0 800 460" width="800" height="460"
@@ -872,6 +846,7 @@
         </div>
     </div>
 
+    <script src="common.js"></script>
     <script>
         // Preset rulers (both complete and incomplete for demonstration)
         const RULER_PRESETS = [
@@ -885,45 +860,6 @@
             { name: "[1, 3, 8, 12, 7] (L=31, k=5, Incomplete Demo)", seq: [1, 3, 8, 12, 7] },
             { name: "[2, 2, 2] (L=6, k=3, Incomplete Demo)", seq: [2, 2, 2] }
         ];
-
-        // Minimal number of segments k for each length L, and the number of distinct minimal complete
-        // rulers (up to rotation and reflection) at L, from results/v0.11.0_gpu.json (L = 1..131).
-        // k for L = 1..100 matches OEIS A283297. Index is the length; index 0 is unused.
-        const KNOWN_MIN_SEGMENTS = [
-            0,
-            1, 2, 2, 3, 3, 3, 3, 4, 4, 4, // L=1..10
-            4, 4, 4, 5, 5, 5, 5, 5, 5, 6, // L=11..20
-            5, 6, 6, 6, 6, 6, 6, 6, 7, 7, // L=21..30
-            6, 7, 7, 7, 7, 7, 7, 8, 7, 8, // L=31..40
-            8, 8, 8, 8, 8, 8, 8, 8, 8, 8, // L=41..50
-            8, 9, 9, 9, 9, 9, 8, 9, 9, 9, // L=51..60
-            9, 9, 9, 9, 9, 10, 10, 10, 10, 10, // L=61..70
-            10, 10, 9, 10, 10, 10, 10, 10, 10, 11, // L=71..80
-            11, 11, 11, 11, 11, 11, 11, 11, 11, 11, // L=81..90
-            10, 11, 11, 12, 11, 12, 12, 12, 12, 12, // L=91..100
-            12, 12, 12, 12, 12, 12, 12, 12, 12, 12, // L=101..110
-            12, 12, 12, 13, 13, 13, 12, 13, 13, 13, // L=111..120
-            13, 13, 13, 13, 13, 13, 13, 13, 13, 13, // L=121..130
-            13 // L=131
-        ];
-        const KNOWN_SOLUTION_COUNTS = [
-            0,
-            1, 1, 1, 1, 2, 1, 1, 4, 7, 4, // L=1..10
-            5, 2, 2, 25, 38, 16, 24, 9, 9, 186, // L=11..20
-            1, 150, 187, 74, 90, 36, 27, 1, 2088, 1095, // L=21..30
-            5, 552, 591, 240, 235, 65, 42, 11463, 12, 6585, // L=31..40
-            7580, 3076, 3552, 961, 1741, 242, 322, 124, 42, 10, // L=41..50
-            16, 24278, 30732, 13257, 13471, 3420, 6, 980, 1102, 312, // L=51..60
-            300, 30, 72, 16, 8, 83226, 79079, 24272, 33077, 8749, // L=61..70
-            9485, 2748, 4, 666, 670, 144, 165, 40, 39, 283128, // L=71..80
-            369873, 122560, 130995, 48770, 38128, 12369, 12110, 2850, 3256, 840, // L=81..90
-            6, 209, 130, 2417737, 36, 1008296, 1017376, 368109, 362205, 105960, // L=91..100
-            120500, 42456, 35071, 10648, 9852, 2418, 2067, 990, 486, 100, // L=101..110
-            84, 24, 56, 1874073, 1758174, 596834, 12, 195866, 205152, 71816, // L=111..120
-            57915, 16830, 16000, 4065, 4200, 1368, 1113, 352, 175, 16, // L=121..130
-            130 // L=131
-        ];
-        const KNOWN_MAX_LENGTH = KNOWN_MIN_SEGMENTS.length - 1;
 
         const SVG_NS = "http://www.w3.org/2000/svg";
         const IDLE_MESSAGE = `$ Idle. Hover cell, segment or graph node to inspect.`;
@@ -991,32 +927,6 @@
             });
         }
 
-        // Parse input string into positive integers array
-        function parseRulerInput(inputStr) {
-            const cleaned = inputStr.replace(/[\[\]]/g, '').replace(/[,;\t]/g, ' ');
-            const parts = cleaned.trim().split(/\s+/).filter(p => p !== '');
-
-            if (parts.length === 0) {
-                throw new Error("Input string is empty. Please enter positive integers.");
-            }
-
-            const seq = [];
-            for (let i = 0; i < parts.length; i++) {
-                const val = Number(parts[i]);
-                if (isNaN(val)) {
-                    throw new Error(`"${parts[i]}" is not a valid number.`);
-                }
-                if (!Number.isInteger(val)) {
-                    throw new Error(`"${parts[i]}" is not an integer. Only integers are allowed.`);
-                }
-                if (val <= 0) {
-                    throw new Error(`"${parts[i]}" is not a positive integer. Segments must be greater than zero.`);
-                }
-                seq.push(val);
-            }
-            return seq;
-        }
-
         // Length of the arc of 'count' segments starting at segment 'start' (wrapping around)
         function arcLength(start, count) {
             return prefix[start + count] - prefix[start];
@@ -1029,50 +939,11 @@
             return 0;
         }
 
-        // Lexicographically smallest rotation or reflection. It starts with the smallest segment,
-        // so only rotations starting there are compared.
-        function getCanonical(ruler) {
-            const n = ruler.length;
-            if (n <= 1) return [...ruler];
-
-            const min = Math.min(...ruler);
-            let best = null;
-            for (const dir of [1, -1]) {
-                for (let start = 0; start < n; start++) {
-                    if (ruler[start] !== min) continue;
-                    const candidate = [];
-                    for (let i = 0; i < n; i++) {
-                        candidate.push(ruler[(start + dir * i + n) % n]);
-                    }
-                    if (!best || compareSequences(candidate, best) < 0) best = candidate;
-                }
-            }
-            return best;
-        }
-
-        // Counting lower bound: k segments measure at most k(k-1) distances, so k(k-1) + 1 >= L
-        function lowerBound(L) {
-            return Math.ceil((Math.sqrt(4 * L - 3) + 1) / 2);
-        }
-
-        function upperBound(L) {
-            return L <= 4 ? lowerBound(L) : Math.floor(Math.sqrt(2 * L));
-        }
-
-        // "Yes", "No" or "Maybe": whether a ruler with k segments and length L is minimal
-        function minimality(L, k, isComplete) {
-            if (!isComplete) return "No";
-            if (L <= KNOWN_MAX_LENGTH) return k === KNOWN_MIN_SEGMENTS[L] ? "Yes" : "No";
-            if (k === lowerBound(L)) return "Yes";
-            if (k > upperBound(L)) return "No";
-            return "Maybe";
-        }
-
         // Run full analysis on the current input ruler
         function analyzeCurrentRuler() {
             errorAlert.style.display = 'none';
             try {
-                const parsed = parseRulerInput(rulerInput.value);
+                const parsed = parseRuler(rulerInput.value);
                 currentRuler = parsed;
                 currentK = parsed.length;
                 currentL = parsed.reduce((sum, val) => sum + val, 0);
@@ -1129,13 +1000,7 @@
 
         // Helper to check if ruler is complete
         function checkCompleteness() {
-            if (currentL <= 1) return false;
-            for (let d = 1; d < currentL; d++) {
-                if (!distancePathsMap.has(d)) {
-                    return false;
-                }
-            }
-            return true;
+            return isComplete(currentRuler);
         }
 
         // Update metrics and line items
@@ -1157,8 +1022,8 @@
             }
 
             // Calculate Completeness
-            const isComplete = checkCompleteness();
-            if (isComplete) {
+            const complete = checkCompleteness();
+            if (complete) {
                 statComplete.textContent = "YES";
                 statComplete.className = "stat-value yes";
                 statComplete.setAttribute('title', "All distances 1.." + (currentL - 1) + " are measurable");
@@ -1169,7 +1034,7 @@
             }
 
             // Set text label based on minimality
-            const minimal = minimality(currentL, currentK, isComplete);
+            const minimal = minimality(currentL, currentK, complete);
             if (minimal === "Yes") {
                 statMinimal.textContent = "YES";
                 statMinimal.className = "stat-value yes";
@@ -1178,7 +1043,7 @@
                 const targetText = currentL <= KNOWN_MAX_LENGTH ? KNOWN_MIN_SEGMENTS[currentL] : '≤' + ub;
                 statMinimal.textContent = "NO";
                 statMinimal.className = "stat-value no";
-                statMinimal.setAttribute('title', isComplete
+                statMinimal.setAttribute('title', complete
                     ? `Complete rulers exist with fewer segments, target is ${targetText}`
                     : 'Only complete rulers can be minimal');
             } else {
@@ -1535,106 +1400,23 @@
             }
         }
 
-        // Generate unique neighbor rulers from modifications
+        // Rulers one edit away (every edit in forEachEdit), each with the edits that reach it
         function getUniqueNeighbors(ruler) {
-            const k = ruler.length;
-            if (k === 0) return [];
-
-            const neighborsMap = new Map(); // canonicalStr -> { ruler, mods: [] }
-            const ownCanonical = getCanonical(ruler).join(',');
-
-            function addNeighbor(neighborRuler, modText) {
-                if (neighborRuler.length === 0) return;
-                const canon = getCanonical(neighborRuler);
-                const canonStr = canon.join(',');
-
-                // Do not include the current ruler as a neighbor node
-                if (ownCanonical === canonStr) return;
-
-                if (!neighborsMap.has(canonStr)) {
-                    neighborsMap.set(canonStr, {
-                        ruler: canon,
-                        mods: [modText]
-                    });
-                } else {
-                    const entry = neighborsMap.get(canonStr);
-                    if (!entry.mods.includes(modText)) {
-                        entry.mods.push(modText);
-                    }
+            const neighborsMap = new Map(); // canonical key -> { ruler, edits: [], mods: [] }
+            const ownKey = canonicalKey(ruler);
+            const allEdits = { add: true, split: true, subtract: true, merge: true, samesplit: true, samemerge: true };
+            forEachEdit(ruler, allEdits, (candidate, edit, i, a) => {
+                const key = canonicalKey(candidate);
+                if (key === ownKey) return;
+                if (!neighborsMap.has(key)) {
+                    neighborsMap.set(key, { ruler: canonicalForm(candidate), edits: [], mods: [] });
                 }
-            }
-
-            // 1. Subtract 1 from any segment
-            for (let i = 0; i < k; i++) {
-                if (ruler[i] > 1) {
-                    const copy = [...ruler];
-                    copy[i] -= 1;
-                    addNeighbor(copy, `Subtract 1 from s${i}`);
-                }
-            }
-
-            // 2. Add 1 to any segment
-            for (let i = 0; i < k; i++) {
-                const copy = [...ruler];
-                copy[i] += 1;
-                addNeighbor(copy, `Add 1 to s${i}`);
-            }
-
-            // 3. Combine neighboring segments, optionally subtracting 1
-            if (k >= 2) {
-                for (let i = 0; i < k; i++) {
-                    const next = (i + 1) % k;
-                    const combined = ruler[i] + ruler[next];
-                    // The ruler without s_next, with s_i replaced by 'value'
-                    const withCombined = value => ruler
-                        .map((segment, j) => j === i ? value : segment)
-                        .filter((_, j) => j !== next);
-                    addNeighbor(withCombined(combined), `Combine s${i} and s${next}`);
-                    if (combined > 2) {
-                        addNeighbor(withCombined(combined - 1), `Combine s${i} and s${next} and subtract 1`);
-                    }
-                }
-            }
-
-            // 4. Split segment, optionally add 1 to one of the new segments
-            for (let i = 0; i < k; i++) {
-                const val = ruler[i];
-                const withSplit = (a, b) => [...ruler.slice(0, i), a, b, ...ruler.slice(i + 1)];
-                // Split S (only if S >= 2)
-                for (let a = 1; a < val; a++) {
-                    addNeighbor(withSplit(a, val - a), `Split s${i} into ${a} and ${val - a}`);
-                }
-                // Split S and add 1 (adds 1 to one of them, sum is S + 1)
-                for (let a = 1; a <= val; a++) {
-                    addNeighbor(withSplit(a, val + 1 - a), `Split s${i} into ${a} and ${val + 1 - a} (adds 1)`);
-                }
-            }
-
+                const entry = neighborsMap.get(key);
+                const text = describeEdit(ruler, edit, i, a);
+                if (!entry.edits.includes(edit)) entry.edits.push(edit);
+                if (!entry.mods.includes(text)) entry.mods.push(text);
+            });
             return Array.from(neighborsMap.values());
-        }
-
-        // Whether every distance 1..L-1 is measured. Arcs of c and k-c segments measure d and L-d,
-        // so only arcs of fewer than k segments and distances up to L/2 are checked.
-        function isRulerComplete(ruler) {
-            const k = ruler.length;
-            const L = ruler.reduce((a, b) => a + b, 0);
-            if (L <= 1) return false;
-
-            const half = Math.floor(L / 2);
-            const seen = new Uint8Array(half + 1);
-            let missing = half;
-            for (let startIdx = 0; startIdx < k; startIdx++) {
-                let sum = 0;
-                for (let count = 1; count < k; count++) {
-                    sum += ruler[(startIdx + count - 1) % k];
-                    const d = Math.min(sum, L - sum);
-                    if (!seen[d]) {
-                        seen[d] = 1;
-                        if (--missing === 0) return true;
-                    }
-                }
-            }
-            return false;
         }
 
         // Draw one node box of the exploration graph; returns its group
@@ -1668,7 +1450,7 @@
             const TOP = 44;
 
             const neighbors = getUniqueNeighbors(currentRuler)
-                .filter(nb => isRulerComplete(nb.ruler))
+                .filter(nb => isComplete(nb.ruler))
                 .map(nb => {
                     const L = nb.ruler.reduce((sum, v) => sum + v, 0);
                     const k = nb.ruler.length;
@@ -1734,6 +1516,7 @@
                             ? `M ${sx} ${Cy} H ${spineX} V ${ny} H ${ex}`
                             : `M ${sx} ${Cy} C ${midX} ${Cy}, ${midX} ${ny}, ${ex} ${ny}`,
                         fill: "none",
+                        stroke: editColor(nb.edits[0]),
                         class: "graph-link"
                     });
                     svgLinks.appendChild(link);
@@ -1786,8 +1569,8 @@
         function canonicalizeInput() {
             errorAlert.style.display = 'none';
             try {
-                const parsed = parseRulerInput(rulerInput.value);
-                const canonical = getCanonical(parsed);
+                const parsed = parseRuler(rulerInput.value);
+                const canonical = canonicalForm(parsed);
                 rulerInput.value = canonical.join(', ');
                 analyzeCurrentRuler();
                 setTerminalMessage(`$ Ruler successfully canonicalized to [${canonical.join(', ')}].`);
@@ -1828,8 +1611,8 @@
 
         // Draft pre-populated email to Mitchell Haugen (opens in a new tab)
         function shareRulerByEmail() {
-            const isComplete = checkCompleteness();
-            const minimalityText = minimality(currentL, currentK, isComplete);
+            const complete = checkCompleteness();
+            const minimalityText = minimality(currentL, currentK, complete);
 
             const subject = `Sparse Circular Ruler Log: [${currentRuler.join(',')}] (L=${currentL}, k=${currentK})`;
 
@@ -1839,7 +1622,7 @@
             body += `RULER SEGMENTS:   [${currentRuler.join(', ')}]\n`;
             body += `TOTAL LENGTH (L): ${currentL}\n`;
             body += `SEGMENTS COUNT(k):${currentK}\n`;
-            body += `IS COMPLETE:      ${isComplete ? 'Yes' : 'No'}\n`;
+            body += `IS COMPLETE:      ${complete ? 'Yes' : 'No'}\n`;
             body += `IS MINIMAL:       ${minimalityText}\n`;
             body += `------------------------------------------------------------\n\n`;
 

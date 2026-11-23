@@ -1,0 +1,46 @@
+/* Shared by index.html and solution_graph.html */
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+
+:root {
+    --bg-body: #404040;
+    --bg-card: #262626;
+    --bg-input: #1a1a1a;
+    --bg-header: #2e2e2e;
+
+    --color-text: #f0f0f0;
+    --color-red: #f08080;
+    --color-green: #7fe97f;
+    --color-blue: #7cb2f0;
+    --color-yellow: #efce73;
+    --color-muted: #999999;
+    --color-border: #555555;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    background-color: var(--bg-body);
+    color: var(--color-text);
+    font-family: 'JetBrains Mono', monospace;
+    line-height: 1.5;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--bg-card);
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--color-border);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--color-blue);
+}
