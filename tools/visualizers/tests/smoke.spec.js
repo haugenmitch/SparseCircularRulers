@@ -70,3 +70,36 @@ test('solution graph focuses a ruler from the URL, outside the initial lengths',
     }, shot);
     expect(drawn).toBeGreaterThan(0.01);
 });
+
+test('solution graph keys step the lengths and toggle spin', async ({ page: p }) => {
+    await p.goto(page('solution_graph.html'));
+    await expect(p.locator('#status')).toContainText('Graph ready', { timeout: 60000 });
+    await p.locator('#graph').focus();
+    // ] ] raise the minimum twice; Shift+[ lowers the maximum once; one rebuild for all three
+    await p.keyboard.press(']');
+    await p.keyboard.press(']');
+    await p.keyboard.press('Shift+BracketLeft');
+    await expect(p.locator('#min-length')).toHaveValue('3');
+    await expect(p.locator('#max-length')).toHaveValue('24');
+    await expect(p.locator('#status')).toContainText('Graph ready: lengths 3..24', { timeout: 60000 });
+    // The minimum never passes the maximum
+    for (let i = 0; i < 30; i++) await p.keyboard.press(']');
+    await expect(p.locator('#min-length')).toHaveValue('24');
+    await expect(p.locator('#status')).toContainText('Graph ready: lengths 24..24', { timeout: 60000 });
+
+    // R turns the slow spin on: once the layout has settled the view is still, and with spin
+    // on it keeps changing without input
+    const shot = async () => (await p.locator('#graph').screenshot()).toString('base64');
+    await expect.poll(async () => {
+        const first = await shot();
+        await p.waitForTimeout(500);
+        return first === await shot();
+    }, { timeout: 30000 }).toBe(true);
+    await p.keyboard.press('r');
+    await expect(p.locator('#spin')).toBeChecked();
+    const before = await shot();
+    await p.waitForTimeout(1000);
+    expect(await shot()).not.toBe(before);
+    await p.keyboard.press('r');
+    await expect(p.locator('#spin')).not.toBeChecked();
+});

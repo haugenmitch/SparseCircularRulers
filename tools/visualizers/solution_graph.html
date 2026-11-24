@@ -498,6 +498,7 @@
                 </select>
                 <button class="btn" id="apply" type="button">&gt;_ BUILD</button>
                 <label class="control-group"><input id="hide-isolated" type="checkbox"> HIDE ISOLATED</label>
+                <label class="control-group" title="Slowly orbit the graph (R)"><input id="spin" type="checkbox"> SPIN</label>
                 <div class="control-group">
                     <label for="color-mode">COLOR</label>
                     <select id="color-mode">
@@ -545,6 +546,15 @@
                         <div class="guide-row"><span class="keys"><kbd>8</kbd><kbd>2</kbd></span><span>Zoom</span></div>
                         <div class="guide-row"><span class="keys"><kbd>7</kbd><kbd>9</kbd></span><span>Elevate</span></div>
                         <div class="guide-row"><span class="keys"><kbd>+</kbd><kbd>−</kbd></span><span>Zoom</span></div>
+                    </section>
+                    <section class="guide-group">
+                        <h3>LENGTHS</h3>
+                        <div class="guide-row"><span class="keys"><kbd>[</kbd><kbd>]</kbd></span><span>Minimum − / +</span></div>
+                        <div class="guide-row"><span class="keys"><kbd>SHIFT</kbd>+<kbd>[</kbd><kbd>]</kbd></span><span>Maximum − / +</span></div>
+                    </section>
+                    <section class="guide-group">
+                        <h3>MOTION</h3>
+                        <div class="guide-row"><span class="keys"><kbd>R</kbd></span><span>Slow spin on / off</span></div>
                     </section>
                 </div>
             </details>
@@ -976,6 +986,7 @@
             // Same size as the library's spheres: radius = cbrt(value) * relative size
             for (const node of state.nodes) node.radius = Math.cbrt(1.7 + Math.min(5, Math.sqrt(node.degree))) * NODE_REL_SIZE;
             state.colorRange = { min, max, maxDegree };
+            const previous = state.selected;
             state.selected = null;
             state.neighbors = new Set();
             $('selection').innerHTML = '<span class="empty">Click a node to inspect its ruler.</span>';
@@ -1002,7 +1013,11 @@
             graph.graphData({ nodes: state.nodes, links: state.links });
             createBatches();
             showLoading('');
-            setStatus(`Graph ready: ${formatNumber(state.nodes.length)} nodes, ${formatNumber(state.links.length)} edges.`);
+            setStatus(`Graph ready: lengths ${min}..${max}, ${formatNumber(state.nodes.length)} nodes, ${formatNumber(state.links.length)} edges.`);
+
+            // A ruler selected before the rebuild stays selected if it is still shown
+            const kept = previous && state.byKey.get(previous.id);
+            if (kept) selectNode(kept, false);
 
             if (state.pendingFind) {
                 const { text, rebuild } = state.pendingFind;
@@ -1061,6 +1076,9 @@
 
             state.graph.controls().enableDamping = true;
             state.graph.controls().dampingFactor = 0.08;
+            // SPIN orbits the camera about the vertical axis, along which lengths are layered
+            state.graph.controls().autoRotateSpeed = 0.6;
+            setSpin($('spin').checked);
             resizeGraph();
             new ResizeObserver(resizeGraph).observe($('graph'));
             attachPointerHandlers(state.graph.renderer().domElement);
@@ -1178,7 +1196,11 @@
         function attachPointerHandlers(canvas) {
             const tooltip = $('tooltip');
             let down = null, pending = null;
-            canvas.addEventListener('pointerdown', event => { down = { x: event.clientX, y: event.clientY }; });
+            canvas.addEventListener('pointerdown', event => {
+                down = { x: event.clientX, y: event.clientY };
+                // Keep keyboard shortcuts working after clicking a node
+                $('graph').focus({ preventScroll: true });
+            });
             canvas.addEventListener('pointerup', event => {
                 const isClick = down && event.button === 0 && Math.hypot(event.clientX - down.x, event.clientY - down.y) < 5;
                 down = null;
@@ -1394,7 +1416,41 @@
             if (node) selectNode(node);
         });
         $('reset-view').addEventListener('click', () => resetView());
+        function setSpin(on) {
+            $('spin').checked = on;
+            if (state.graph) state.graph.controls().autoRotate = on;
+        }
+
+        // Move the minimum (which = 'min') or maximum length by delta. The inputs change at once;
+        // the graph rebuilds once the keys have been still for a moment, so holding a key or
+        // pressing it several times builds only the final range.
+        let rangeTimer = null;
+        function stepRange(which, delta) {
+            if (!state.packed) return;
+            const { min, max } = readRange();
+            let value = (which === 'min' ? min : max) + delta;
+            value = Math.max(state.minLength, Math.min(state.maxLength, value));
+            if (which === 'min') value = Math.min(value, max);
+            else value = Math.max(value, min);
+            $(which === 'min' ? 'min-length' : 'max-length').value = value;
+            const next = readRange();
+            setStatus(`Lengths ${next.min}..${next.max}...`);
+            clearTimeout(rangeTimer);
+            rangeTimer = setTimeout(buildGraph, 350);
+        }
+
+        $('spin').addEventListener('change', event => setSpin(event.target.checked));
         $('graph').addEventListener('keydown', event => {
+            if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
+                event.preventDefault();
+                stepRange(event.shiftKey ? 'max' : 'min', event.code === 'BracketLeft' ? -1 : 1);
+                return;
+            }
+            if (event.key.toLowerCase() === 'r' && !event.ctrlKey && !event.metaKey) {
+                event.preventDefault();
+                setSpin(!$('spin').checked);
+                return;
+            }
             const keyByCode = {
                 ArrowLeft: 'a', ArrowRight: 'd', ArrowUp: 'w', ArrowDown: 's',
                 Numpad4: 'a', Numpad6: 'd', Numpad8: 'w', Numpad2: 's',
