@@ -4,7 +4,7 @@
 //! the covered distances. ALGORITHM.md (sections 2 to 5) explains the pruning and symmetry
 //! rules and how the search is split into prefixes.
 //!
-//! The search keeps only one ruler of each multiplier orbit (section 10), whose marks have
+//! The search keeps only one ruler of each multiplier orbit (section 9), whose marks have
 //! no progression with a unit step longer than its leading run of 1s;
 //! `ruler::expand_by_multipliers` generates the rest.
 

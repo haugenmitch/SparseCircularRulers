@@ -53,3 +53,5 @@ cargo test --release
 ```
 
 The search is checked against brute force for every length up to 30.
+
+The web visualizers have smoke tests in `tools/visualizers/tests/` ([details](visualizations/README.md#files)).

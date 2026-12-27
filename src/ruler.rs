@@ -43,7 +43,7 @@ pub fn canonical(ruler: &[u8]) -> Vec<u8> {
 
 /// Whether `ruler` (canonical segments) is the one ruler the search keeps from its multiplier
 /// orbit: no progression of marks with a step that is a unit of `Z_L` has more terms than
-/// its leading run of 1s has marks (ALGORITHM.md, section 10).
+/// its leading run of 1s has marks (ALGORITHM.md, section 9).
 pub fn is_orbit_representative(ruler: &[u8]) -> bool {
     let l: usize = ruler.iter().map(|&s| s as usize).sum();
     let run = ruler.iter().take_while(|&&s| s == 1).count();
@@ -77,7 +77,7 @@ pub fn is_orbit_representative(ruler: &[u8]) -> bool {
 
 /// Every canonical ruler of `length` obtained by multiplying the marks of one of `rulers` by
 /// a unit `u` of `Z_L` (`gcd(u, L) = 1`), sorted and without duplicates. Multiplying keeps a
-/// ruler complete (ALGORITHM.md, section 10), so this turns the one ruler per orbit that the
+/// ruler complete (ALGORITHM.md, section 9), so this turns the one ruler per orbit that the
 /// search keeps into all of them.
 pub fn expand_by_multipliers(rulers: &[Vec<u8>], length: u8) -> Vec<Vec<u8>> {
     let l = length as usize;
@@ -160,10 +160,8 @@ fn residue_counts_impossible(l: usize, n: usize, d: usize) -> bool {
     // A translation moves a largest class to residue 0, so c_0 is the largest count.
     for top in (n.div_ceil(d)..=n).rev() {
         counts.c[0] = top;
-        match counts.fill(1, n - top, top, top * top) {
-            Some(true) => return false,
-            None => return false,
-            Some(false) => {}
+        if counts.fill(1, n - top, top, top * top) != Some(false) {
+            return false;
         }
     }
     true
