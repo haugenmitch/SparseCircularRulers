@@ -3,9 +3,7 @@
 
 use crate::gpu::{self, GpuContext};
 use crate::progress::Progress;
-use crate::ruler::{
-    expand_by_multipliers, is_canonical, is_orbit_representative, num_segments_lower_bound,
-};
+use crate::ruler::{expand_by_multipliers, is_canonical, is_orbit_representative};
 use crate::search::{Dfs, MAX_MARKS, Search};
 use crate::state::{FinishedItems, Solution, State};
 use cpu_time::ProcessTime;
@@ -15,9 +13,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
-/// Prefixes to split a search into: at least this many for the CPU or the GPU, at most `MAX`.
+/// Prefixes to split a search into: at least this many per CPU thread (and `CPU_PREFIXES`
+/// in all, so checkpoints stay fine-grained) or per GPU slot, and at most `MAX_PREFIXES`.
 const CPU_PREFIXES: usize = 1 << 16;
-const GPU_PREFIXES: usize = 1 << 20;
+const PREFIXES_PER_THREAD: usize = 1 << 12;
+const PREFIXES_PER_SLOT: usize = 4;
 const MAX_PREFIXES: usize = 1 << 24;
 /// GPU node budget per thread and pass: initial value and range.
 const START_BUDGET: u32 = 1 << 12;
@@ -38,6 +38,8 @@ pub enum SearchStatus {
 pub struct SearchContext<'a> {
     pub length: u8,
     pub num_segments: u8,
+    /// `num_segments_lower_bound(length)`, computed once per length.
+    pub lower_bound: u8,
     pub save_path: Option<&'a str>,
     /// Cleared on Ctrl-C.
     pub running: &'a AtomicBool,
@@ -104,10 +106,9 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
 
     let search = Search::new(ctx.length, ctx.num_segments);
     let gpu = ctx.gpu.filter(|_| n >= 3);
-    let target = if gpu.is_some() {
-        GPU_PREFIXES
-    } else {
-        CPU_PREFIXES
+    let target = match gpu {
+        Some(gpu) => gpu.max_slots as usize * PREFIXES_PER_SLOT,
+        None => CPU_PREFIXES.max(rayon::current_num_threads() * PREFIXES_PER_THREAD),
     };
     let (depth, prefixes) = search.prefixes(target, (n - 2).max(2), MAX_PREFIXES);
     let counters = Counters {
@@ -134,7 +135,7 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
     let mut found = resume.rulers;
     let ui_stop = AtomicBool::new(false);
     let status = std::thread::scope(|scope| {
-        scope.spawn(|| {
+        let display = scope.spawn(|| {
             ctx.progress.update_until(
                 &ui_stop,
                 (ctx.length, ctx.num_segments),
@@ -155,6 +156,7 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
             None => cpu_search(&work, &mut finished, &mut found, &mut checkpoint),
         };
         ui_stop.store(true, Ordering::Relaxed);
+        display.thread().unpark();
         status
     });
 
@@ -193,7 +195,7 @@ struct ResumePoint {
 
 /// Takes the saved progress of this length out of `state`, creating its solution if needed.
 fn take_resume_point(state: &mut State, ctx: &SearchContext) -> ResumePoint {
-    let lower_bound = num_segments_lower_bound(ctx.length);
+    let lower_bound = ctx.lower_bound;
     let solution = state
         .solutions
         .entry(ctx.length)

@@ -9,6 +9,7 @@
 //! `ruler::expand_by_multipliers` generates the rest.
 
 use crate::ruler::{gcd, is_canonical};
+use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Most marks (segments) a ruler may have.
@@ -430,23 +431,33 @@ impl<const W: usize, const H: usize> Search<W, H> {
 
     /// Lists the surviving partial rulers (as marks) at the shallowest depth that has at least
     /// `target` of them, without going deeper than `max_depth` marks or holding more than `cap`.
-    /// Prefixes are in lexicographic order. Returns the depth and the prefixes flattened.
+    /// Each level is several times larger than the one before, so a level whose estimated
+    /// successor (from how much the last level grew) exceeds `cap` is kept instead of building
+    /// the successor and discarding it. Levels are built on the thread pool. Prefixes are in
+    /// lexicographic order. Returns the depth and the prefixes flattened.
     pub fn prefixes(&self, target: usize, max_depth: usize, cap: usize) -> (usize, Vec<u8>) {
         let mut depth = 2;
         let mut level = vec![0u8, 1];
-        while depth < max_depth.min(self.n) && level.len() / depth < target {
-            let mut next = Vec::new();
-            for prefix in level.chunks(depth) {
-                let node = self.node_from_marks(prefix);
-                for p in self.lowest(&node)..=self.limit(&node, depth) {
-                    if let Some(child) = self.child(&node, p) {
-                        next.extend_from_slice(&child.pos[..depth + 1]);
-                    }
-                }
-                if next.len() / (depth + 1) > cap {
-                    return (depth, level);
-                }
+        let mut growth = 1;
+        while depth < max_depth.min(self.n) {
+            let count = level.len() / depth;
+            if count >= target || count.saturating_mul(growth) > cap {
+                break;
             }
+            let next: Vec<u8> = level
+                .par_chunks(depth)
+                .flat_map_iter(|prefix| {
+                    let node = self.node_from_marks(prefix);
+                    (self.lowest(&node)..=self.limit(&node, depth))
+                        .filter_map(move |p| self.child(&node, p))
+                        .flat_map(move |child| child.pos.into_iter().take(depth + 1))
+                })
+                .collect();
+            let next_count = next.len() / (depth + 1);
+            if next_count > cap {
+                break;
+            }
+            growth = next_count.div_ceil(count.max(1));
             level = next;
             depth += 1;
         }
@@ -729,6 +740,18 @@ mod tests {
         let mut dfs = Dfs::new(&s, &running, &counter);
         dfs.run(&s.node_from_marks(&marks[..26]));
         assert!(dfs.found.contains(&ruler));
+    }
+
+    /// Below the lower bound, brute force finds no ruler (where the bound is above the
+    /// counting bound, this checks the residue rule).
+    #[test]
+    fn nothing_below_lower_bound() {
+        for length in 3..=30u8 {
+            let lb = crate::ruler::num_segments_lower_bound(length);
+            if lb > 2 {
+                assert!(brute_force(length, lb - 1).is_empty(), "L={length}");
+            }
+        }
     }
 
     #[test]

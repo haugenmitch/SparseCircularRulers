@@ -73,7 +73,8 @@ impl Progress {
         self.prefixes.set_position(done);
     }
 
-    /// Refreshes the display from `counters` until `stop` is set. The elapsed time is
+    /// Refreshes the display from `counters` until `stop` is set (then unpark the calling
+    /// thread to end it at once). The elapsed time is
     /// `base_time` plus the time since `start`.
     pub fn update_until(
         &self,
@@ -100,7 +101,8 @@ impl Progress {
                 _ => String::new(),
             };
             self.stats.set_message(latest);
-            std::thread::sleep(REFRESH);
+            // The search unparks this thread when it stops, so it need not wait out REFRESH.
+            std::thread::park_timeout(REFRESH);
         }
     }
 

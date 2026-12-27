@@ -23,7 +23,28 @@ $$n^2 - n + 1 \ge L \quad\Longrightarrow\quad n \ge \left\lceil \frac{\sqrt{4L -
 
 ### Lengths that cannot meet it
 
-When $L = n^2 - n + 1$, a ruler with $n$ segments measures every distance exactly once: a perfect cyclic difference set of order $q = n - 1$. These exist only for prime-power $q$ (Bruck–Ryser–Chowla rules out some orders; a computer search rules out every other order below about $2 \cdot 10^9$). So for $q$ = 6, 10, 12, 14 (lengths 43, 111, 157, 211) the search starts at $n + 1$. For prime-power $q$ the rulers can be written down directly (section 10).
+When $L = n^2 - n + 1$, a ruler with $n$ segments measures every distance exactly once: a perfect cyclic difference set of order $q = n - 1$, which gives a projective plane of order $q$. The Bruck–Ryser–Chowla theorem rules out a plane of order $q \equiv 1, 2 \pmod 4$ unless $q$ is a sum of two squares, so for $q$ = 6 and 14 (lengths 43 and 211) the search starts at $n + 1$. Such sets are believed to exist only for prime-power $q$, but beyond Bruck–Ryser–Chowla that rests on computer searches, which the program does not rely on: it searches order 12 (length 157) itself, and the residue rule below rules out order 10 (length 111). For prime-power $q$ the rulers can be written down directly (section 10).
+
+### Residues mod a divisor
+
+Reducing the marks mod a divisor $d$ of $L$ gives a necessary condition that the counting bound misses. Let $c_i$ marks fall in residue $i$. An ordered pair of marks has difference $\equiv r \pmod d$ in $\sum_i c_i c_{i+r}$ ways, and the residue class $r$ holds $L/d$ distances (one fewer for $r = 0$, which holds the distance 0), so
+
+$$\sum_i c_i c_{i+r} \ge \frac{L}{d} \;(r \ne 0), \qquad \sum_i c_i^2 - n \ge \frac{L}{d} - 1,$$
+
+with one more for the class of $L/2$ when $L$ is even, since $L/2$ is its own reverse and takes both $(a, b)$ and $(b, a)$. Summed over $r$ these give back the counting bound, but each class must hold on its own. For example $L = 20$, $n = 5$, $d = 2$: with $a$ marks even and $5 - a$ odd, the odd class needs $2a(5 - a) \ge 10$ and the even class $25 - 2a(5 - a) - 5 \ge 10 + 1 - 1$, so $10 \le 2a(5 - a) \le 11$, and $2a(5 - a)$ is 8 or 12. So length 20 needs 6 segments.
+
+`residues_allow` enumerates count vectors for each divisor (largest count at residue 0, by translation) and pruning on the class-0 sum. Large divisors ($L/d$ = 2 or 3) are close to the original problem, so each divisor gets a budget of $2^{20}$ steps and allows $n$ when it runs out: every length up to 255 takes 3.8 s together. The rule never applies at prime lengths.
+
+### What the bound saves
+
+Every rule here is a proof applied to the length; none uses earlier results or published computations. Up to length 131 the counting bound is too low at 65 lengths; these rules fix 14 of them: 43 by Bruck–Ryser–Chowla, and 20, 30, 38, 42, 52, 56, 68, 72, 88, 90, 108, 111, 130 by residues. They save little time, because a search with one segment too few is cheap: it has $2n$ fewer pairs to spare, and the counting bound prunes nearly all of it.
+
+| Length | Skipped search | Whole length |
+| --- | --- | --- |
+| 88, 90 | 0.07, 0.09 s | 1.7 s |
+| 106, 110 (not caught) | 0.28, 0.07 s | 22, 17 s |
+| 84, 94 (not caught) | 0.16, 1.7 s | 2.3, 30 s |
+| 120 (not caught) | under 58 s | about an hour |
 
 ## 2. Representation
 
@@ -90,7 +111,9 @@ Comparisons that wrap past the last segment need the whole ruler, so `is_canonic
 
 ## 5. Splitting the work
 
-`Search::prefixes` expands the tree breadth first, with all pruning, until a depth has at least $2^{16}$ (CPU) or $2^{20}$ (GPU) partial rulers, called prefixes. It stops at depth $n - 2$ or $2^{24}$ prefixes. Prefixes are in lexicographic order, which checkpoints rely on. The splitting runs on one thread; with the orbit rule of section 10 a target of $2^{21}$ pushed lengths 66–71 one level deeper (16 million prefixes at length 66), which cost more than their whole search.
+`Search::prefixes` expands the tree breadth first, with all pruning, until a depth has enough partial rulers, called prefixes: 4 per GPU slot ($2^{20}$), or 4,096 per CPU thread and at least $2^{16}$ (so checkpoints stay fine-grained). It stops at depth $n - 2$, and before a level whose estimated size (the last level times its growth) exceeds $2^{24}$. Prefixes are in lexicographic order, which checkpoints rely on.
+
+The targets follow the hardware, not the length: the right number is what keeps every slot or thread busy, and the depth that reaches it already grows with the length. Each level is 8 to 20 times the one before, so the count the target lands on jumps; at length 66 one level has 2.0 million prefixes and the next 16 million. Levels are built on the thread pool, which with `-g` uses every core unless `-t` says otherwise, so a big level costs little (length 94: 11 million prefixes). Stopping a level early to avoid such jumps was tried and cost time: at length 94 it left 825,000 prefixes, 3 per slot, and the GPU's tail took 34 s instead of 30 s.
 
 ## 6. CPU search
 
@@ -142,7 +165,8 @@ Every 10 seconds and on Ctrl-C the state is saved:
 - `matches_brute_force`: the search against enumerating every composition with $s_0 = 1$, for $L \le 30$, at the minimal segment count and one more, with 1 and 50 prefixes and both bitset widths.
 - `remaining_covers_rest_of_search`: splitting at every depth of the first path finds exactly the whole search's rulers.
 - `finds_ruler_of_length_255`: the widest bitsets reach the top bits.
-- `ruler.rs`: `is_canonical` and the lower bound, including perfect-difference-set lengths; the orbit representative rule and generating an orbit by multipliers.
+- `nothing_below_lower_bound`: brute force finds no ruler with one segment fewer than the bound, for $L \le 30$ (this checks the residue rule at 20 and 30).
+- `ruler.rs`: `is_canonical` and the lower bound, including perfect-difference-set lengths and the residue rule, and that the bound never exceeds the published minima for 1–100; the orbit representative rule and generating an orbit by multipliers.
 
 `matches_brute_force` also covers section 10: the brute force lists every canonical ruler, and the search's representatives must generate exactly those.
 
@@ -232,6 +256,9 @@ On the GPU unless noted.
 | Last mark taken together | L = 132 sample: 1,246 s → 974 s; L = 1–100: 5:23 → 4:39 |
 | Symmetry rules (CPU) | about 20% fewer nodes |
 | Native `popcnt` (CPU) | about 1.45× faster |
+| Progress display woken when a search ends (it slept 50 ms, a floor on every search) | L = 1–85: 20.8 s → 16.8 s; CPU, 16 threads, L = 1–79: 8.9 s → 5.0 s |
+| Split target per GPU slot, levels built on every core | L = 94: 31.1 s → 30.0 s; L = 1–85: 27.5 s → 20.8 s, with the lower bound |
+| Lower bound from residues (section 1) | at most a few percent of each caught length |
 | One ruler per multiplier orbit (section 10) | L = 80 (CPU): 11.0 s → 8.8 s; L = 94: 33.8 s → 30.6 s; L = 1–85: 28.8 s → 26.3 s |
 
 Tried without gain: full symmetry rules in the shader (fewer nodes, but each slower), per-depth arrays in workgroup memory (half speed with covered distances there), building children's shifted bitsets from the parent's, and keeping every GPU slot busy in the tail (about 3% at best).

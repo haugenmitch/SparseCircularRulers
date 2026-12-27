@@ -21,7 +21,7 @@ cargo run --release -- -g -z 120 -r results.json            # resume and continu
 | Option | Meaning |
 | --- | --- |
 | `-a`, `-z` | First and last length (`-a 0`: first unsolved length). |
-| `-t N` | CPU threads. |
+| `-t N` | CPU threads (default 1; with `-g`, every core, which split the search for the GPU). |
 | `-g` | Search on the GPU (wgpu: Vulkan, Metal, or DirectX 12). |
 | `-s`, `-l`, `-r` | Save to, load from, or both (resume). |
 | `--json`, `-q` | Print the state as JSON at the end; no progress output. |

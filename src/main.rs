@@ -43,9 +43,10 @@ struct Cli {
     #[arg(short, long)]
     resume: Option<String>,
 
-    /// Number of threads to use
-    #[arg(short = 't', long, default_value_t = 1)]
-    threads: usize,
+    /// Number of threads to use (default: 1, or every core with --gpu, which uses them to
+    /// split the search)
+    #[arg(short = 't', long)]
+    threads: Option<usize>,
 
     /// Starting ruler length
     #[arg(short = 'a', long, default_value_t = 1)]
@@ -72,7 +73,8 @@ struct Cli {
 fn main() {
     let cli = Cli::parse();
     rayon::ThreadPoolBuilder::new()
-        .num_threads(cli.threads)
+        // 0 is every core.
+        .num_threads(cli.threads.unwrap_or(if cli.gpu { 0 } else { 1 }))
         .build_global()
         .expect("Failed to initialize thread pool");
 
@@ -161,15 +163,17 @@ fn run(mut state: State, cli: &Cli, start: u8, save_path: Option<&str>, gpu: Opt
         if state.solutions.get(&length).is_some_and(|s| s.completed) {
             continue;
         }
+        let lower_bound = num_segments_lower_bound(length);
         let mut num_segments = state
             .solutions
             .get(&length)
-            .map_or_else(|| num_segments_lower_bound(length), |s| s.num_segments);
+            .map_or(lower_bound, |s| s.num_segments);
 
         while RUNNING.load(Ordering::SeqCst) {
             let ctx = SearchContext {
                 length,
                 num_segments,
+                lower_bound,
                 save_path,
                 running: &RUNNING,
                 progress: &progress,

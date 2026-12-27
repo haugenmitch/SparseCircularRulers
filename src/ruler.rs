@@ -111,32 +111,144 @@ pub fn gcd(a: usize, b: usize) -> usize {
 
 /// Fewest segments a complete ruler of `length` can have (see ALGORITHM.md, section 1).
 pub fn num_segments_lower_bound(length: u8) -> u8 {
-    let n = (((length as f64 * 4.0 - 3.0).sqrt() + 1.0) / 2.0).ceil() as u8;
-    // A ruler meeting the bound exactly is a perfect difference set of order n - 1, which
-    // exists only for prime-power orders.
-    let order = (n as u32).saturating_sub(1);
-    if order > 1 && length as u32 == order * order + order + 1 && !is_prime_power(order) {
-        n + 1
-    } else {
-        n
+    let l = length as usize;
+    let mut n = (((l as f64 * 4.0 - 3.0).sqrt() + 1.0) / 2.0).ceil() as usize;
+    // A ruler meeting the bound exactly is a perfect difference set of order n - 1, and so
+    // gives a projective plane of that order, which Bruck–Ryser–Chowla rules out for some.
+    let order = n.saturating_sub(1);
+    if order > 1 && l == order * order + order + 1 && no_plane_by_bruck_ryser_chowla(order) {
+        n += 1;
+    }
+    while !residues_allow(l, n) {
+        n += 1;
+    }
+    n as u8
+}
+
+/// Whether `n` marks could measure every distance of a circle of `l` once reduced mod each
+/// divisor `d` of `l` (ALGORITHM.md, section 1). With `c_i` marks in residue `i`, the
+/// ordered pairs whose difference is `r` mod `d` number `sum_i c_i c_{i+r}`, and they must
+/// cover the `l / d` distances in that class.
+fn residues_allow(l: usize, n: usize) -> bool {
+    (2..=l / 2)
+        .filter(|&d| l % d == 0)
+        .all(|d| !residue_counts_impossible(l, n, d))
+}
+
+/// Steps of the residue enumeration per divisor before giving up (and allowing `n`). With
+/// 2^20 all lengths up to 255 take 3.8 s together (at most 0.1 s each); 2^22 takes four
+/// times as long and raises only length 154.
+const RESIDUE_BUDGET: u64 = 1 << 20;
+
+/// Whether no count vector `c` (`n` marks in the residues mod `d`) meets every class's
+/// demand. Returns false if the enumeration runs out of budget.
+fn residue_counts_impossible(l: usize, n: usize, d: usize) -> bool {
+    let m = l / d;
+    // Ordered pairs each class needs: its m distances, minus 0 in class 0. L / 2 is its own
+    // reverse, so it takes both pairs (a, b) and (b, a): one more for its class.
+    let mut need = vec![m; d];
+    need[0] = m - 1;
+    if l % 2 == 0 {
+        need[l / 2 % d] += 1;
+    }
+    let mut counts = Residues {
+        c: vec![0; d],
+        need,
+        n,
+        budget: RESIDUE_BUDGET,
+    };
+    // A translation moves a largest class to residue 0, so c_0 is the largest count.
+    for top in (n.div_ceil(d)..=n).rev() {
+        counts.c[0] = top;
+        match counts.fill(1, n - top, top, top * top) {
+            Some(true) => return false,
+            None => return false,
+            Some(false) => {}
+        }
+    }
+    true
+}
+
+/// Enumeration state for `residue_counts_impossible`.
+struct Residues {
+    c: Vec<usize>,
+    need: Vec<usize>,
+    n: usize,
+    budget: u64,
+}
+
+impl Residues {
+    /// Tries every way to put `left` more marks in residues `i..` with at most `top` in each,
+    /// given that the residues before `i` hold `squares` (the sum of their squared counts).
+    /// Returns whether one meets every demand, or `None` when out of budget.
+    fn fill(&mut self, i: usize, left: usize, top: usize, squares: usize) -> Option<bool> {
+        if self.budget == 0 {
+            return None;
+        }
+        self.budget -= 1;
+        let d = self.c.len();
+        if i == d {
+            return Some(left == 0 && self.meets_demands());
+        }
+        // Pairs inside the classes cover class 0; even putting every remaining mark in as
+        // few classes as possible may leave too few.
+        let best = squares + (left / top) * top * top + (left % top).pow(2);
+        if best < self.need[0] + self.n || (d - i) * top < left {
+            return Some(false);
+        }
+        for v in (0..=left.min(top)).rev() {
+            self.c[i] = v;
+            if self.fill(i + 1, left - v, top, squares + v * v)? {
+                return Some(true);
+            }
+        }
+        self.c[i] = 0;
+        Some(false)
+    }
+
+    /// Whether the counts give every class the ordered pairs it needs.
+    fn meets_demands(&self) -> bool {
+        let d = self.c.len();
+        let squares: usize = self.c.iter().map(|&x| x * x).sum();
+        if squares - self.n < self.need[0] {
+            return false;
+        }
+        (1..=d / 2).all(|r| {
+            let pairs: usize = (0..d).map(|i| self.c[i] * self.c[(i + r) % d]).sum();
+            pairs >= self.need[r]
+        })
     }
 }
 
-/// Whether `q` is a power of a prime.
-fn is_prime_power(mut q: u32) -> bool {
-    if q < 2 {
-        return false;
-    }
-    let p = (2..=q).find(|p| q % p == 0).unwrap();
-    while q % p == 0 {
-        q /= p;
-    }
-    q == 1
+/// Whether the Bruck–Ryser–Chowla theorem rules out a projective plane of order `q`: it does
+/// when `q` is 1 or 2 mod 4 and not a sum of two squares.
+fn no_plane_by_bruck_ryser_chowla(q: usize) -> bool {
+    let sum_of_two_squares = (0..=q).take_while(|a| a * a <= q).any(|a| {
+        let b = ((q - a * a) as f64).sqrt() as usize;
+        (b.saturating_sub(1)..=b + 1).any(|b| a * a + b * b == q)
+    });
+    matches!(q % 4, 1 | 2) && !sum_of_two_squares
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bound never exceeds the minimal segment counts found by exhaustive search for
+    /// lengths 1 to 100 (OEIS A283297, which this program's results match).
+    #[test]
+    fn lower_bound_at_most_known_minimum() {
+        const MINIMUM: [u8; 100] = [
+            1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 5, 6, 6, 6, 6, 6, 6, 6, 7,
+            7, 6, 7, 7, 7, 7, 7, 7, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 8, 9,
+            9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 9, 10, 10, 10, 10, 10, 10, 11, 11, 11,
+            11, 11, 11, 11, 11, 11, 11, 11, 10, 11, 11, 12, 11, 12, 12, 12, 12, 12,
+        ];
+        for (i, &minimum) in MINIMUM.iter().enumerate().skip(2) {
+            let length = i as u8 + 1;
+            assert!(num_segments_lower_bound(length) <= minimum, "L={length}");
+        }
+    }
 
     #[test]
     fn test_is_canonical() {
@@ -181,14 +293,20 @@ mod tests {
         assert_eq!(num_segments_lower_bound(6), 3);
         assert_eq!(num_segments_lower_bound(13), 4);
         assert_eq!(num_segments_lower_bound(31), 6);
-        // Perfect difference sets: orders 6, 10, and 12 are not prime powers; 7 and 8 are.
+        // Perfect difference sets: Bruck–Ryser–Chowla rules out orders 6 and 14; residues mod 3
+        // rule out order 10 (length 111); nothing proven here rules out order 12 (length 157).
         assert_eq!(num_segments_lower_bound(43), 8);
+        assert_eq!(num_segments_lower_bound(211), 16);
         assert_eq!(num_segments_lower_bound(111), 12);
-        assert_eq!(num_segments_lower_bound(157), 14);
+        assert_eq!(num_segments_lower_bound(157), 13);
         assert_eq!(num_segments_lower_bound(57), 8);
         assert_eq!(num_segments_lower_bound(73), 9);
         assert_eq!(num_segments_lower_bound(44), 8);
         assert_eq!(num_segments_lower_bound(3), 2);
         assert_eq!(num_segments_lower_bound(21), 5);
+        // Residues: mod 2 at length 20, mod 3 at 30, mod 19 at 38.
+        assert_eq!(num_segments_lower_bound(20), 6);
+        assert_eq!(num_segments_lower_bound(30), 7);
+        assert_eq!(num_segments_lower_bound(38), 8);
     }
 }
