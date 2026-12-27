@@ -6,10 +6,16 @@ venv/
 GEMINI.md
 
 examples/
-tools/
 *.json
 *.png
 
 # parsed-results cache written by visualizations/ruler_data.py
 visualizations/.cache/
 __pycache__/
+
+# visualizer smoke tests
+tools/visualizers/tests/node_modules/
+tools/visualizers/tests/test-results/
+tools/visualizers/tests/playwright-report/
+!tools/visualizers/tests/package.json
+!tools/visualizers/tests/package-lock.json
