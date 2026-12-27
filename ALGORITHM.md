@@ -9,6 +9,7 @@ How the program finds every minimal complete circular ruler of each length, and 
 | 5–6. Splitting and CPU scheduling | `search.rs` (`prefixes`), `length.rs` |
 | 7. GPU search | `shader.wgsl`, `gpu.rs`, `length.rs` (`GpuSlots`) |
 | 8. Checkpoints | `length.rs`, `state.rs` |
+| 10. Multipliers and direct generation | `search.rs` (`forbidden`, `is_representative`), `ruler.rs` (`expand_by_multipliers`) |
 
 ## 1. Outer loop
 
@@ -22,7 +23,7 @@ $$n^2 - n + 1 \ge L \quad\Longrightarrow\quad n \ge \left\lceil \frac{\sqrt{4L -
 
 ### Lengths that cannot meet it
 
-When $L = n^2 - n + 1$, a ruler with $n$ segments measures every distance exactly once: a perfect cyclic difference set of order $q = n - 1$. These exist only for prime-power $q$ (Bruck–Ryser–Chowla rules out some orders; a computer search rules out every other order below about $2 \cdot 10^9$). So for $q$ = 6, 10, 12, 14 (lengths 43, 111, 157, 211) the search starts at $n + 1$.
+When $L = n^2 - n + 1$, a ruler with $n$ segments measures every distance exactly once: a perfect cyclic difference set of order $q = n - 1$. These exist only for prime-power $q$ (Bruck–Ryser–Chowla rules out some orders; a computer search rules out every other order below about $2 \cdot 10^9$). So for $q$ = 6, 10, 12, 14 (lengths 43, 111, 157, 211) the search starts at $n + 1$. For prime-power $q$ the rulers can be written down directly (section 10).
 
 ## 2. Representation
 
@@ -85,11 +86,11 @@ To avoid searching up to $2n$ copies, partial rulers that can no longer be canon
 - **Rotations:** when a later segment $s_i = 1$ is placed, its rotation is *tied* with the ruler. While $s_i, s_{i+1}, \dots$ equals $s_0, s_1, \dots$, each new segment must be at least the matching one from the start. Tied rotations are a bitmask (`tied`); one leaves it once its segment is larger.
 - **Reflections at new 1s:** when $s_t = 1$ is placed, $s_t, s_{t-1}, \dots, s_0$ is compared with $s_0, \dots, s_t$ at once.
 
-Comparisons that wrap past the last segment need the whole ruler, so `is_canonical` still runs on every complete ruler. On the CPU these rules visit about 20% fewer nodes.
+Comparisons that wrap past the last segment need the whole ruler, so `is_canonical` still runs on every complete ruler. On the CPU these rules visit about 20% fewer nodes. Multiplying the marks by a unit is a larger symmetry still; section 10 keeps one ruler per orbit of it.
 
 ## 5. Splitting the work
 
-`Search::prefixes` expands the tree breadth first, with all pruning, until a depth has at least $2^{16}$ (CPU) or $2^{21}$ (GPU) partial rulers, called prefixes. It stops at depth $n - 2$ or $2^{24}$ prefixes. Prefixes are in lexicographic order, which checkpoints rely on.
+`Search::prefixes` expands the tree breadth first, with all pruning, until a depth has at least $2^{16}$ (CPU) or $2^{20}$ (GPU) partial rulers, called prefixes. It stops at depth $n - 2$ or $2^{24}$ prefixes. Prefixes are in lexicographic order, which checkpoints rely on. The splitting runs on one thread; with the orbit rule of section 10 a target of $2^{21}$ pushed lengths 66–71 one level deeper (16 million prefixes at length 66), which cost more than their whole search.
 
 ## 6. CPU search
 
@@ -141,7 +142,82 @@ Every 10 seconds and on Ctrl-C the state is saved:
 - `matches_brute_force`: the search against enumerating every composition with $s_0 = 1$, for $L \le 30$, at the minimal segment count and one more, with 1 and 50 prefixes and both bitset widths.
 - `remaining_covers_rest_of_search`: splitting at every depth of the first path finds exactly the whole search's rulers.
 - `finds_ruler_of_length_255`: the widest bitsets reach the top bits.
-- `ruler.rs`: `is_canonical` and the lower bound, including perfect-difference-set lengths.
+- `ruler.rs`: `is_canonical` and the lower bound, including perfect-difference-set lengths; the orbit representative rule and generating an orbit by multipliers.
+
+`matches_brute_force` also covers section 10: the brute force lists every canonical ruler, and the search's representatives must generate exactly those.
+
+## 10. Multipliers and direct generation
+
+Can the rulers of a length be generated without a search? It is proven possible only at the perfect lengths with a known completeness result (below, which covers every perfect length up to 255). For every other length it is an open question: no construction is known, and there is no proof that none exists. What does work at every length is a symmetry that lets the search find a fraction of the rulers and compute the rest.
+
+In the literature a complete circular ruler is a *difference basis* of $\mathbb{Z}_L$ (marks $B$ with $B - B = \mathbb{Z}_L$), and the minimal segment count is the *difference size* $\Delta[C_L]$ ([OEIS A283297](https://oeis.org/A283297); this program's counts agree with it for 1–100).
+
+### Multipliers
+
+Multiplying every mark by a unit $u$ ($\gcd(u, L) = 1$), mod $L$, multiplies every difference by $u$. Since $u$ has an inverse, that only permutes the distances $1, \dots, L - 1$, so a complete ruler stays complete with the same number of marks. The segments are not the old ones scaled: the marks wrap around and are re-sorted.
+
+Example, $L = 13$: the marks $\{0, 1, 3, 9\}$ (segments 1, 2, 6, 4) times 2 are $\{0, 2, 6, 5\}$, sorted $\{0, 2, 5, 6\}$ (segments 2, 3, 1, 7, canonically 1, 3, 2, 7): the other ruler of length 13. Distance 1 is now 6 − 5, which was the difference $9 \to 3$, $3 - 9 \equiv 7$, and $2 \cdot 7 \equiv 1$. A non-unit fails: with $L = 14$, $u = 2$, every difference becomes even.
+
+Rotations are $m \mapsto m + t$ and the reflection is $u = -1$, so the rulers of a length fall into orbits of $m \mapsto um + t$, each of up to $\varphi(L)/2$ canonical rulers. In the saved results for lengths 3–131, every multiple of every ruler is in the results, and the 11,705,676 rulers form 490,390 orbits, about 24 each; almost all orbits have the full size (all 105,119 at length 94 have size 23).
+
+### Searching one ruler per orbit
+
+Multiplying by $u$ maps a progression $a, a + d, a + 2d, \dots$ of marks with a unit step $d$ to one with step $ud$, so the longest such progression in a ruler, $t$ terms, is the same across its orbit. Multiplying by $d^{-1}$ turns it into $t$ consecutive marks, a run of $t - 1$ segments of 1, and the canonical form starts with the longest run of 1s. So every orbit has a canonical ruler whose leading run of 1s has as many marks as its longest unit-step progression. The search keeps only those, its *representatives* (`ruler::is_orbit_representative` for a complete ruler):
+
+- **While every segment is 1**, the run can still grow and anything is allowed.
+- **Once a longer segment fixes the run at $r$ segments**, a new mark must not make a unit-step progression of more than $r + 1$ marks. Every progression in a partial ruler is in the finished one, so this prunes whole subtrees. Only progressions through the new mark need checking.
+- **Run 1, the common case:** no 3-term progression is allowed. Each node keeps a bitset `forbidden` of the positions that would complete one, $2b - a$, $2a - b$ (for $b - a$ a unit), and the midpoints $x$ with $2x \equiv a + b$ and $x - a$ a unit, so testing a candidate is one bit. It is updated with the pairs through each new mark, with conditional subtractions instead of `%` (with divisions it cost more than it saved). Nodes one mark short of complete skip it: their last mark is checked only if the ruler is complete.
+- **Longer runs** are checked directly by walking progressions (`is_representative`).
+- **The GPU** does not apply the rule, but its prefixes are pruned by it, and the CPU keeps only representatives from its results.
+
+When a length finishes, `expand_by_multipliers` multiplies each representative by every unit up to $L/2$ ($-u$ gives the reflection), takes canonical forms, and deduplicates. That is the part generated without searching: the search finds typically 7–35% of the rulers (13% at length 94) and the rest are computed.
+
+| Length | Representatives / rulers | Nodes | Time, `main` → this |
+| --- | --- | --- | --- |
+| 80 (CPU, 16 threads) | 62,176 / 283,128 | −53% | 11.0 s → 8.8 s |
+| 84 (CPU, 16 threads) | 19,384 / 48,770 | −41% | 10.5 s → 10.3 s |
+| 94 (GPU) | 323,263 / 2,417,737 | −28% | 33.8 s → 30.6 s (1.9 s of it expanding) |
+| 1–85 (GPU) | 1,365,346 rulers | −36% | 28.8 s → 26.3 s |
+
+GPU times are the mean of two runs each. The output is identical to `main`'s for lengths 1–85 (GPU) and to the saved results for 1–100 (GPU) and 1–79 (CPU). Time falls less than nodes because the check adds work at every node; the GPU, which does not check, gains from its fewer prefixes and pays only for the expansion.
+
+### Perfect lengths: Singer difference sets
+
+When $L = q^2 + q + 1$ and $n = q + 1$, a complete ruler measures each distance once: a planar cyclic difference set. For $q = p^m$ a prime power Singer (1938) built one, the exponents $i \bmod L$ with $\operatorname{Tr}_{\mathrm{GF}(q^3)/\mathrm{GF}(q)}(\alpha^i) = 0$ for a primitive $\alpha$ (a line of $PG(2, q)$). The multipliers that fix it are the $3m$ powers of $p$, and $-1$ is not one, so its orbit holds $\varphi(L)/6m$ canonical rulers.
+
+Those are all the minimal rulers exactly when every cyclic projective plane of order $q$ is Desarguesian. That is open in general but proven for $q < 41$ and $q \in \{121, 125, 128, 169, 256, 1024\}$ (Hall; Bruck; Huang and Schmidt), so it holds at every perfect length up to 255: 7, 13, 21, 31, 57, 73, 91, 133, 183. A scratch implementation (one $\mathrm{GF}(q^3)$ table, then the orbit) matched the search at all nine, in milliseconds, against 75 s for the search at 183 on 16 threads. It is not in the program: the representative rule already leaves few rulers to find there, and 183 is the only slow one. A 3-term progression would measure its step twice, so at these lengths every ruler is a representative and the orbit is the whole saving.
+
+### Linear sparse rulers
+
+A complete linear ruler of length $\lfloor L/2 \rfloor$ closed by a gap of $\lceil L/2 \rceil$ is a complete circular ruler, and every circular ruler with a segment of at least $L/2$ is one. So Wichmann rulers and the complete lists of minimal linear rulers (Robison, up to 213) give some circular rulers directly when their mark counts are minimal. They rarely are: linear rulers need about $\sqrt{1.5 L}$ marks against about $\sqrt{L}$. They are 119 of the 2,417,737 rulers at length 94, and 116 is the last length with any.
+
+### What is proven, measured, and open
+
+**Proven.**
+
+- Multiplying by a unit keeps a ruler complete, and the orbit representatives above generate every ruler (elementary; checked against brute force for $L \le 30$ by `matches_brute_force`).
+- At $L = q^2 + q + 1$ with $q$ a prime power, Singer's construction gives minimal rulers. Its orbit is every minimal ruler for $q < 41$ and $q \in \{121, 125, 128, 169, 256, 1024\}$, by computer-assisted classification (Hall; Bruck; Huang and Schmidt).
+- At $L = q^2 + q + 1$ with $q$ not a prime power and $q < 2 \cdot 10^9$, no ruler has $q + 1$ marks (Baumert; Gordon, by computer).
+- The counting bound of section 1 is not always met: length 29 needs 7 segments where it allows 6, and 30, 38, and 52 also miss it. These are proven by exhaustive search (Banakh and Gavrylkiv; this program's results agree with OEIS A283297 for 1–100).
+- A circular ruler with a segment of at least $L/2$ is exactly a complete linear ruler of length $\lfloor L/2 \rfloor$ plus that gap (elementary).
+
+**Measured in `results/v0.11.0_gpu.json`, lengths 3–131.** These are evidence, not proofs; they show no structure of the kinds checked, not that none exists.
+
+- Every length is closed under multipliers, and almost every orbit has the full size $\varphi(L)/2$, so the rulers have no extra symmetry.
+- Orbit counts jump irregularly: 105,119 at length 94, one at 95, 64,293 at 96.
+- The single-orbit lengths 39, 50, 79, 95, 112, 113, and 117 are not Singer ($q^2 + q + 1$), Bose–Chowla ($q^2 - 1$), or Ruzsa ($p^2 - p$) lengths, the known constructions that come close to the minimum.
+- Linear rulers are 119 of the 2,417,737 rulers at length 94, and none appear after length 116.
+
+**Open.**
+
+- A formula for the minimal segment count $\Delta[C_L]$, or even whether $\Delta[C_L] = (1 + o(1))\sqrt{L}$ (Banakh and Gavrylkiv). A construction giving every minimal ruler would settle it, since it would give their size.
+- Whether every cyclic projective plane is Desarguesian, which decides whether the Singer orbit is complete at the other prime-power $q$; and the prime power conjecture beyond $2 \cdot 10^9$.
+- The linear analogue: whether the excess of a minimal linear ruler is always 0 or 1 (Pegg). Complete lists of minimal linear rulers, up to length 213, also come only from search (Robison).
+- Whether minimal rulers can be listed in time polynomial in $L$ and the size of the list. No such algorithm is known, and no hardness result either.
+
+**Why an impossibility proof is hard to give.** "Generated directly" first needs a precise meaning, such as the polynomial-time listing above. The usual way to show a problem has no efficient algorithm is an NP-completeness reduction. Here the input is one number: written in unary, the yes-instances of "does length $L$ have a complete ruler with $n$ segments" are a sparse set (at most a few strings of each size), and by Mahaney's theorem a sparse set is NP-complete only if P = NP. So that route is closed, and any impossibility proof would need a different, problem-specific argument, which nobody has found.
+
+So direct generation is established exactly where a construction and a completeness proof both exist. Everywhere else it is unknown, and the program searches, using the multiplier orbits to search for a fraction of the rulers.
 
 ## Measured gains
 
@@ -156,5 +232,6 @@ On the GPU unless noted.
 | Last mark taken together | L = 132 sample: 1,246 s → 974 s; L = 1–100: 5:23 → 4:39 |
 | Symmetry rules (CPU) | about 20% fewer nodes |
 | Native `popcnt` (CPU) | about 1.45× faster |
+| One ruler per multiplier orbit (section 10) | L = 80 (CPU): 11.0 s → 8.8 s; L = 94: 33.8 s → 30.6 s; L = 1–85: 28.8 s → 26.3 s |
 
 Tried without gain: full symmetry rules in the shader (fewer nodes, but each slower), per-depth arrays in workgroup memory (half speed with covered distances there), building children's shifted bitsets from the parent's, and keeping every GPU slot busy in the tail (about 3% at best).

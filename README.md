@@ -38,7 +38,7 @@ State is saved every 10 seconds and on Ctrl-C; a resumed run continues where it 
 | `src/length.rs` | One length's search: prefixes, CPU and GPU scheduling, checkpoints. |
 | `src/search.rs` | The backtracking search and its pruning rules. |
 | `src/gpu.rs`, `src/shader.wgsl` | The GPU search. |
-| `src/ruler.rs` | Canonical form and the segment-count lower bound. |
+| `src/ruler.rs` | Canonical form, the segment-count lower bound, and generating rulers by multipliers. |
 | `src/state.rs` | The save file. |
 | `src/progress.rs` | Terminal progress display. |
 | `visualizations/` | Figures from results files ([README](visualizations/README.md)). |

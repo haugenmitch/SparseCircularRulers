@@ -3,8 +3,12 @@
 //! Marks are placed left to right from `m_0 = 0, m_1 = 1`, with bitsets for the marks and
 //! the covered distances. ALGORITHM.md (sections 2 to 5) explains the pruning and symmetry
 //! rules and how the search is split into prefixes.
+//!
+//! The search keeps only one ruler of each multiplier orbit (section 10), whose marks have
+//! no progression with a unit step longer than its leading run of 1s;
+//! `ruler::expand_by_multipliers` generates the rest.
 
-use crate::ruler::is_canonical;
+use crate::ruler::{gcd, is_canonical};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Most marks (segments) a ruler may have.
@@ -21,6 +25,11 @@ impl<const W: usize> Default for Bits<W> {
 }
 
 impl<const W: usize> Bits<W> {
+    /// Whether bit `i` is set.
+    fn get(&self, i: usize) -> bool {
+        self.0[i >> 6] >> (i & 63) & 1 != 0
+    }
+
     /// Sets bit `i`.
     fn set(&mut self, i: usize) {
         self.0[i >> 6] |= 1 << (i & 63);
@@ -147,6 +156,11 @@ pub struct Node<const W: usize, const H: usize> {
     /// Bit `i` for each segment `s_i = 1` whose rotation still equals the ruler's start:
     /// `s_i, s_{i+1}, ...` matches `s_0, s_1, ...` up to the last placed segment.
     tied: u32,
+    /// Leading segments of 1 (`s_0 .. s_{run-1}`); fixed once a longer segment is placed.
+    run: usize,
+    /// When `run` is fixed at 1 and more than one mark is left: positions that would complete
+    /// a 3-term progression of marks with a unit step, which the next mark must avoid.
+    forbidden: Bits<W>,
 }
 
 impl<const W: usize, const H: usize> Node<W, H> {
@@ -162,6 +176,8 @@ pub struct Search<const W: usize = 4, const H: usize = 2> {
     length: usize,
     n: usize,
     half: Bits<H>,
+    /// Bit `d` for each unit `d` of `Z_L` (`gcd(d, L) = 1`).
+    units: Bits<W>,
 }
 
 impl<const W: usize, const H: usize> Search<W, H> {
@@ -174,6 +190,13 @@ impl<const W: usize, const H: usize> Search<W, H> {
             length,
             n: num_segments as usize,
             half: Bits::range(1, length / 2),
+            units: {
+                let mut units = Bits::default();
+                for d in (1..length).filter(|&d| gcd(d, length) == 1) {
+                    units.set(d);
+                }
+                units
+            },
         }
     }
 
@@ -243,7 +266,57 @@ impl<const W: usize, const H: usize> Search<W, H> {
         child.rev.set(self.length - 1 - p);
         child.cov = cov;
         child.tied = self.ties(node, p).unwrap_or(0);
+        if node.run == node.k - 1 && p == node.pos[node.k - 1] as usize + 1 {
+            child.run += 1;
+        }
+        // The last mark is placed directly and checked only if the ruler is complete, so only
+        // nodes with children need `forbidden`.
+        if child.run == 1 && child.k > 2 && child.k < self.n - 1 {
+            // Progressions through the new mark; when the run was just fixed, through every mark.
+            let newest = if node.run == node.k - 1 {
+                1
+            } else {
+                child.k - 1
+            };
+            for j in newest..child.k {
+                for i in 0..j {
+                    self.forbid_progressions(&mut child.forbidden, child.pos[i], child.pos[j]);
+                }
+            }
+        }
         child
+    }
+
+    /// Adds the positions that make a 3-term progression with a unit step from marks `a < b`:
+    /// `2b - a` and `2a - b` if `b - a` is a unit, and each midpoint `x` (`2x = a + b`) whose
+    /// step `x - a` is a unit.
+    fn forbid_progressions(&self, forbidden: &mut Bits<W>, a: u8, b: u8) {
+        // Every value below stays under 2L, so one subtraction reduces it (no division).
+        let l = self.length;
+        let wrap = |x: usize| if x >= l { x - l } else { x };
+        let (a, b) = (a as usize, b as usize);
+        if self.units.get(b - a) {
+            forbidden.set(wrap(2 * b - a));
+            forbidden.set(wrap(2 * a + l - b));
+        }
+        // Midpoints: (a + b) / 2 or, for odd sums with L odd, (a + b + L) / 2; with L even,
+        // an even sum has a second one L / 2 further.
+        let sum = a + b + if (a + b) % 2 == 0 { 0 } else { l };
+        if sum % 2 == 0 {
+            let x = wrap(sum / 2);
+            let second = (l % 2 == 0).then(|| wrap(x + l / 2));
+            for x in std::iter::once(x).chain(second) {
+                if self.units.get(wrap(x + l - a)) {
+                    forbidden.set(x);
+                }
+            }
+        }
+    }
+
+    /// Whether a mark at `p` can still give the one ruler kept from its multiplier orbit.
+    #[inline]
+    fn allows(&self, node: &Node<W, H>, p: usize) -> bool {
+        node.run != 1 || node.k == 2 || node.k == self.n - 1 || !node.forbidden.get(p)
     }
 
     /// Places a mark at `p` unless the counting bound shows the result cannot be completed or
@@ -256,6 +329,9 @@ impl<const W: usize, const H: usize> Search<W, H> {
     /// `child`, given `new_distances(node, p)`.
     #[inline]
     fn child_with(&self, node: &Node<W, H>, p: usize, new: Bits<W>) -> Option<Node<W, H>> {
+        if !self.allows(node, p) {
+            return None;
+        }
         let cov = node.cov.or(new.low());
         let k = node.k + 1;
         let r = self.n - k;
@@ -266,7 +342,50 @@ impl<const W: usize, const H: usize> Search<W, H> {
         let tied = self.ties(node, p)?;
         let mut child = self.place(node, p, cov);
         child.tied = tied;
+        // A run fixed at 1 is handled by `forbidden` from the next mark on; longer runs (fewer
+        // nodes), and the mark that fixes the run, are checked directly.
+        if (child.run > 1 || node.run == node.k - 1)
+            && !self.is_representative(&child.marks, &child.pos[..child.k], child.run, p)
+        {
+            return None;
+        }
         Some(child)
+    }
+
+    /// Whether marks `pos` (with bitset `marks`), whose leading run of 1s is `run` segments
+    /// and whose newest mark is `p`, can still be the one ruler kept from its multiplier
+    /// orbit: no progression `p + jd` (`d` a unit) of marks through `p` has more than
+    /// `run + 1` terms. While every segment is 1 the run can still grow, so anything goes.
+    fn is_representative(&self, marks: &Bits<W>, pos: &[u8], run: usize, p: usize) -> bool {
+        if run + 1 == pos.len() {
+            return true;
+        }
+        let l = self.length;
+        // Each progression through p has a mark p + d next to p, for d or -d.
+        for &a in pos {
+            let d = (a as usize + l - p) % l;
+            if d == 0 || !self.units.get(d) {
+                continue;
+            }
+            let mut terms = 1;
+            for step in [d, l - d] {
+                let mut x = p;
+                loop {
+                    x += step;
+                    if x >= l {
+                        x -= l;
+                    }
+                    if !marks.get(x) {
+                        break;
+                    }
+                    terms += 1;
+                    if terms > run + 1 {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Largest position allowed for mark `j`, from `s_1 <= s_{n-1}` and room for the marks after it.
@@ -290,6 +409,8 @@ impl<const W: usize, const H: usize> Search<W, H> {
             rev: Bits::default(),
             cov: Bits::default(),
             tied: 0,
+            run: 0,
+            forbidden: Bits::default(),
         };
         node.marks.set(0);
         node.rev.set(self.length - 1);
@@ -465,7 +586,13 @@ impl<'a, const W: usize, const H: usize> Dfs<'a, W, H> {
                 self.nodes += 1;
                 if missing.and_not(s.new_distances(node, p).low()).is_empty() {
                     pos[k] = p as u8;
-                    self.emit(&pos[..=k]);
+                    let mut marks = node.marks;
+                    marks.set(p);
+                    let run =
+                        node.run + (node.run == k - 1 && p == pos[k - 1] as usize + 1) as usize;
+                    if s.is_representative(&marks, &pos[..=k], run, p) {
+                        self.emit(&pos[..=k]);
+                    }
                 }
             });
             return;
@@ -545,9 +672,7 @@ mod tests {
         for p in prefixes.chunks(depth) {
             dfs.run(&s.node_from_marks(p));
         }
-        let mut out = dfs.found;
-        out.sort();
-        out
+        crate::ruler::expand_by_multipliers(&dfs.found, length)
     }
 
     /// Splitting a search after it descended along its first path, at every depth, leaves

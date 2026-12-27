@@ -25,6 +25,90 @@ fn is_smaller(ruler: &[u8], other: impl Fn(usize) -> u8) -> bool {
     false
 }
 
+/// The lexicographically smallest rotation or reflection of `ruler` (segments, one of them 1).
+pub fn canonical(ruler: &[u8]) -> Vec<u8> {
+    let n = ruler.len();
+    // Every rotation is a window of the sequence doubled, and every reflection a window of
+    // its reverse doubled. The smallest starts with 1, the smallest segment.
+    let forward = [ruler, ruler].concat();
+    let backward: Vec<u8> = forward.iter().rev().copied().collect();
+    let mut best = &forward[..n];
+    for doubled in [&forward, &backward] {
+        for i in (0..n).filter(|&i| doubled[i] == 1) {
+            best = best.min(&doubled[i..i + n]);
+        }
+    }
+    best.to_vec()
+}
+
+/// Whether `ruler` (canonical segments) is the one ruler the search keeps from its multiplier
+/// orbit: no progression of marks with a step that is a unit of `Z_L` has more terms than
+/// its leading run of 1s has marks (ALGORITHM.md, section 10).
+pub fn is_orbit_representative(ruler: &[u8]) -> bool {
+    let l: usize = ruler.iter().map(|&s| s as usize).sum();
+    let run = ruler.iter().take_while(|&&s| s == 1).count();
+    let mut is_mark = vec![false; l];
+    let mut marks = Vec::with_capacity(ruler.len());
+    let mut m = 0;
+    for &s in ruler {
+        is_mark[m] = true;
+        marks.push(m);
+        m += s as usize;
+    }
+    // Count each progression from its first term (the term before it is not a mark).
+    for &a in &marks {
+        for &b in &marks {
+            let d = (b + l - a) % l;
+            if d == 0 || gcd(d, l) != 1 || is_mark[(a + l - d) % l] {
+                continue;
+            }
+            let (mut terms, mut x) = (1, a);
+            while is_mark[(x + d) % l] && terms <= run + 1 {
+                x = (x + d) % l;
+                terms += 1;
+            }
+            if terms > run + 1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Every canonical ruler of `length` obtained by multiplying the marks of one of `rulers` by
+/// a unit `u` of `Z_L` (`gcd(u, L) = 1`), sorted and without duplicates. Multiplying keeps a
+/// ruler complete (ALGORITHM.md, section 10), so this turns the one ruler per orbit that the
+/// search keeps into all of them.
+pub fn expand_by_multipliers(rulers: &[Vec<u8>], length: u8) -> Vec<Vec<u8>> {
+    let l = length as usize;
+    // -u gives the reflection of u's ruler, so units up to L / 2 suffice.
+    let units: Vec<usize> = (1..=l / 2).filter(|&u| gcd(u, l) == 1).collect();
+    let mut out = std::collections::HashSet::new();
+    for ruler in rulers {
+        let mut marks = vec![0usize];
+        for &s in &ruler[..ruler.len() - 1] {
+            marks.push(marks.last().unwrap() + s as usize);
+        }
+        out.insert(ruler.clone());
+        for &u in &units {
+            let mut image: Vec<usize> = marks.iter().map(|&m| m * u % l).collect();
+            image.sort_unstable();
+            let segments: Vec<u8> = (0..image.len())
+                .map(|i| (image.get(i + 1).map_or(l + image[0], |&next| next) - image[i]) as u8)
+                .collect();
+            out.insert(canonical(&segments));
+        }
+    }
+    let mut out: Vec<Vec<u8>> = out.into_iter().collect();
+    out.sort();
+    out
+}
+
+/// Greatest common divisor.
+pub fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 /// Fewest segments a complete ruler of `length` can have (see ALGORITHM.md, section 1).
 pub fn num_segments_lower_bound(length: u8) -> u8 {
     let n = (((length as f64 * 4.0 - 3.0).sqrt() + 1.0) / 2.0).ceil() as u8;
@@ -69,6 +153,27 @@ mod tests {
         // Several 1s.
         assert!(is_canonical(&[1, 1, 2, 1, 1, 3]));
         assert!(!is_canonical(&[1, 1, 3, 1, 1, 2]));
+    }
+
+    /// At length 9, [1, 2, 2, 4] ({0, 1, 3, 5}) has the step-2 progression 1, 3, 5, longer than
+    /// its run of one 1. Multiplying by 2⁻¹ = 5 turns it into {0, 5, 6, 7}, or [1, 1, 2, 5],
+    /// which is kept and gives it back.
+    #[test]
+    fn keeps_one_ruler_per_orbit() {
+        assert!(!is_orbit_representative(&[1, 2, 2, 4]));
+        assert!(is_orbit_representative(&[1, 1, 2, 5]));
+        assert!(expand_by_multipliers(&[vec![1, 1, 2, 5]], 9).contains(&vec![1, 2, 2, 4]));
+    }
+
+    /// Length 13 has two rulers, and multiplying the marks of [1, 2, 6, 4] ({0, 1, 3, 9})
+    /// by 2 gives {0, 2, 5, 6}, the other one.
+    #[test]
+    fn multipliers_give_whole_orbit() {
+        assert_eq!(canonical(&[2, 3, 1, 7]), vec![1, 3, 2, 7]);
+        assert_eq!(
+            expand_by_multipliers(&[vec![1, 2, 6, 4]], 13),
+            vec![vec![1, 2, 6, 4], vec![1, 3, 2, 7]]
+        );
     }
 
     #[test]

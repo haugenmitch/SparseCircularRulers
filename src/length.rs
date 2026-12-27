@@ -3,7 +3,9 @@
 
 use crate::gpu::{self, GpuContext};
 use crate::progress::Progress;
-use crate::ruler::{is_canonical, num_segments_lower_bound};
+use crate::ruler::{
+    expand_by_multipliers, is_canonical, is_orbit_representative, num_segments_lower_bound,
+};
 use crate::search::{Dfs, MAX_MARKS, Search};
 use crate::state::{FinishedItems, Solution, State};
 use cpu_time::ProcessTime;
@@ -15,7 +17,7 @@ use std::time::{Duration, Instant};
 pub const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
 /// Prefixes to split a search into: at least this many for the CPU or the GPU, at most `MAX`.
 const CPU_PREFIXES: usize = 1 << 16;
-const GPU_PREFIXES: usize = 1 << 21;
+const GPU_PREFIXES: usize = 1 << 20;
 const MAX_PREFIXES: usize = 1 << 24;
 /// GPU node budget per thread and pass: initial value and range.
 const START_BUDGET: u32 = 1 << 12;
@@ -156,9 +158,13 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
         status
     });
 
-    // A resumed search may repeat part of a prefix, so drop duplicates.
+    // A resumed search may repeat part of a prefix, so drop duplicates. The search keeps
+    // one ruler per multiplier orbit; a finished one generates the rest from them.
     found.sort();
     found.dedup();
+    if status == SearchStatus::Finished {
+        found = expand_by_multipliers(&found, ctx.length);
+    }
 
     let solution = state.solutions.get_mut(&ctx.length).unwrap();
     solution.total_rulers_evaluated = counters.evaluated.load(Ordering::Relaxed);
@@ -531,7 +537,8 @@ impl GpuSlots {
         work.counters
             .evaluated
             .fetch_add(pass.nodes, Ordering::Relaxed);
-        // The GPU applies only part of the symmetry rules; keep the canonical rulers.
+        // The GPU applies only part of the symmetry rules and not the multiplier rule; keep the
+        // canonical rulers that represent their orbits.
         let mut rulers: Vec<Vec<u8>> = pass
             .rulers
             .chunks(n)
@@ -539,7 +546,7 @@ impl GpuSlots {
                 let pos: Vec<u8> = pos.iter().map(|&p| p as u8).collect();
                 work.search.segments(&pos)
             })
-            .filter(|r| is_canonical(r))
+            .filter(|r| is_canonical(r) && is_orbit_representative(r))
             .collect();
         work.record(&rulers);
         found.append(&mut rulers);
