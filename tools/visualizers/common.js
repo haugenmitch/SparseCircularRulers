@@ -42,7 +42,8 @@ const KNOWN_SOLUTION_COUNTS = [
 const KNOWN_MAX_LENGTH = KNOWN_MIN_SEGMENTS.length - 1;
 
 // Colors of the edits that relate rulers of neighboring lengths, used by both pages
-const EDIT_COLORS = { add: '#7cb2f0', split: '#7fe97f', permutation: '#efce73', same: '#888888' };
+// (the mch blue, green, yellow, and dim gray)
+const EDIT_COLORS = { add: '#7cb2f0', split: '#7fe97f', permutation: '#f0e68c', same: '#a8a8a8' };
 
 // Parse text such as "1, 2, 3", "[1 2 3]" or "1,2,3" into positive integer segments
 function parseRuler(text) {

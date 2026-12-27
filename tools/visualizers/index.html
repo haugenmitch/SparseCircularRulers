@@ -7,200 +7,127 @@
     <title>Sparse Circular Ruler Visualizer</title>
     <link rel="stylesheet" href="common.css">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-        }
-
         body {
-            padding: 30px 15px;
+            margin: 0;
+            padding: 1.6em 2ch;
         }
 
         .container {
-            max-width: 1000px;
+            max-width: 112ch;
             margin: 0 auto;
         }
 
-        /* Banner */
+        /* Banner: the three words in the mch red, green, and blue */
         .banner-pre {
-            color: var(--color-blue);
-            font-size: 9.5px;
-            line-height: 1.2;
+            font-size: 0.62rem;
+            line-height: 1.15;
+            font-weight: 700;
             overflow-x: auto;
-            margin-bottom: 5px;
-            font-weight: bold;
-            text-shadow: 0 0 10px rgba(124, 178, 240, 0.2);
+            margin: 0 0 0.6em;
             white-space: pre;
             text-align: center;
+            scrollbar-width: none;
         }
+
+        .r { color: var(--red); }
+        .g { color: var(--green); }
+        .b { color: var(--blue); }
 
         .subtitle {
-            font-size: 14px;
-            color: var(--color-muted);
-            margin-bottom: 30px;
+            color: var(--dim);
             text-align: center;
-            border-bottom: 2px dashed var(--color-border);
-            padding-bottom: 15px;
+            margin-bottom: 2em;
         }
 
-        /* Card panels */
-        .card {
-            background-color: var(--bg-card);
-            border: 2px solid var(--color-border);
-            border-radius: 4px;
-            box-shadow: 4px 4px 0px #111111;
-            padding: 20px;
-            margin-bottom: 25px;
+        .frame {
+            margin-bottom: 1.6em;
         }
 
-        .card-header {
-            color: var(--color-blue);
-            font-weight: bold;
-            font-size: 16px;
-            border-bottom: 2px dashed var(--color-border);
-            padding-bottom: 10px;
-            margin-bottom: 15px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        /* Input control row */
+        /* Input row */
         .input-row {
             display: flex;
-            gap: 12px;
-            width: 100%;
-            margin-bottom: 15px;
-        }
-
-        .input-wrapper {
-            flex: 1;
-            min-width: 200px;
-        }
-
-        input[type="text"] {
-            background-color: var(--bg-input);
-            border: 2px solid var(--color-border);
-            color: var(--color-green);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 16px;
-            padding: 10px 15px;
-            width: 100%;
-            border-radius: 4px;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-
-        input[type="text"]:focus {
-            border-color: var(--color-blue);
-        }
-
-        /* Buttons */
-        .btn {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 14px;
-            font-weight: bold;
-            padding: 10px 20px;
-            border-radius: 4px;
-            cursor: pointer;
-            border: 2px solid;
-            box-shadow: 3px 3px 0px #111111;
-            transition: all 0.1s ease;
-            outline: none;
-            display: inline-flex;
             align-items: center;
-            justify-content: center;
-            white-space: nowrap;
+            gap: 2ch;
+            margin-bottom: 1em;
         }
 
-        .btn:active {
-            transform: translate(2px, 2px);
-            box-shadow: 1px 1px 0px #111111;
+        .prompt-line {
+            flex: 1;
+            min-width: 20ch;
+            display: flex;
+            align-items: baseline;
+            gap: 1ch;
         }
 
-        .btn-primary {
-            background-color: var(--color-blue);
-            border-color: #5b92d0;
-            color: #111111;
+        .prompt-line .ps1 {
+            color: var(--green);
         }
 
-        .btn-primary:hover {
-            background-color: #9ac2f3;
-        }
-
-        .btn-success {
-            background-color: var(--color-green);
-            border-color: #5cc45c;
-            color: #111111;
-        }
-
-        .btn-success:hover {
-            background-color: #9eee9e;
+        #ruler-input {
+            width: 100%;
+            color: var(--green);
         }
 
         @media (max-width: 650px) {
             .input-row {
-                flex-direction: column;
-                align-items: stretch;
+                flex-wrap: wrap;
             }
-
-            .btn {
-                width: 100%;
+            .prompt-line {
+                flex-basis: 100%;
             }
         }
 
-        /* Presets list */
-        .presets-title {
-            font-size: 12px;
-            color: var(--color-muted);
-            margin-bottom: 8px;
-            font-weight: bold;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
+        /* Presets */
+        .section-label {
+            color: var(--dim);
+            margin: 0.4em 0 0.3em;
+        }
+
+        .section-label::before {
+            content: "# ";
+            color: var(--line);
         }
 
         .presets-list {
-            margin-bottom: 5px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.2em 2ch;
         }
 
         .preset-badge {
-            background-color: #333333;
-            border: 1px solid var(--color-border);
-            color: #cccccc;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 12px;
             cursor: pointer;
-            display: inline-block;
-            margin-right: 8px;
-            margin-bottom: 8px;
-            transition: all 0.15s;
+            padding: 0 0.5ch;
+            color: var(--fg);
+        }
+
+        .preset-badge .dim {
+            color: var(--dim);
         }
 
         .preset-badge:hover {
-            background-color: var(--color-blue);
-            color: #111111;
-            border-color: var(--color-blue);
+            background: var(--blue);
+            color: var(--ink);
         }
 
-        /* Error/Alert box */
+        .preset-badge:hover .dim {
+            color: var(--ink);
+        }
+
+        /* Error box, like the site's filler banner */
         .alert {
-            background-color: rgba(240, 128, 128, 0.1);
-            border: 2px solid var(--color-red);
-            color: var(--color-red);
-            padding: 12px 15px;
-            border-radius: 4px;
-            margin-bottom: 20px;
+            border: 1px dashed var(--red);
+            color: var(--red);
+            padding: 0.4em 1ch;
+            margin-bottom: 1.6em;
             display: none;
-            font-size: 14px;
         }
 
-        /* Main layout grid */
+        /* Two frames side by side */
         .main-layout {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 25px;
-            align-items: start;
+            gap: 2ch;
+            align-items: stretch;
         }
 
         @media (max-width: 850px) {
@@ -209,214 +136,196 @@
             }
         }
 
-        /* Stats & Status items */
+        .metrics {
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Stats */
         .stat-row {
             display: flex;
             justify-content: space-between;
-            align-items: center;
-            padding: 8px 0;
-            border-bottom: 1px solid #333333;
-            font-size: 14px;
+            gap: 2ch;
+            padding: 0.2em 0;
+            border-bottom: 1px dashed var(--hi);
         }
 
         .stat-label {
-            color: var(--color-muted);
+            color: var(--dim);
         }
 
         .stat-value {
-            font-weight: bold;
+            font-weight: 700;
         }
 
         .stat-value.yes {
-            color: var(--color-green);
+            color: var(--green);
         }
 
         .stat-value.no {
-            color: var(--color-red);
+            color: var(--red);
         }
 
         .stat-value.maybe {
-            color: var(--color-blue);
+            color: var(--yellow);
         }
 
-        /* Terminal status line */
+        /* Status line */
         #terminal-status {
-            background-color: var(--bg-input);
-            border-left: 4px solid var(--color-blue);
-            padding: 10px 15px;
-            color: var(--color-blue);
-            font-size: 13px;
-            margin-bottom: 20px;
-            min-height: 40px;
+            background: var(--bar);
+            border-left: 1ch solid var(--hi);
+            padding: 0.4em 1ch;
+            margin: 1em 0;
+            min-height: 3.4em;
             display: flex;
             align-items: center;
-            border-radius: 0 4px 4px 0;
         }
 
-        /* Achieved lengths grid */
+        /* Measurable distances */
         .lengths-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
-            gap: 6px;
-            margin-top: 15px;
-            max-height: 200px;
+            grid-template-columns: repeat(auto-fill, minmax(7ch, 1fr));
+            gap: 0.3em 1ch;
+            max-height: 14em;
             overflow-y: auto;
-            padding-right: 5px;
-            border: 1px solid #333333;
-            padding: 10px;
-            background-color: var(--bg-input);
-            border-radius: 4px;
+            padding: 0.5em 1ch;
+            background: var(--bar);
         }
 
         .length-pill {
-            padding: 4px;
+            padding: 0.1em 0;
             text-align: center;
-            border-radius: 3px;
-            font-size: 11px;
-            font-weight: bold;
             cursor: pointer;
-            transition: all 0.15s;
             border: 1px solid transparent;
         }
 
         .pill-count {
             display: block;
-            font-size: 9px;
-            font-weight: normal;
-            opacity: 0.75;
+            font-size: 0.8em;
+            color: var(--dim);
         }
 
         .length-pill.achieved {
-            background-color: rgba(127, 233, 127, 0.12);
-            border-color: rgba(127, 233, 127, 0.4);
-            color: var(--color-green);
+            color: var(--green);
+            border-color: var(--hi);
+        }
+
+        .length-pill.missing {
+            color: var(--red);
+            border-color: var(--red);
+            border-style: dashed;
         }
 
         .length-pill.achieved:hover,
         .length-pill.achieved.active-highlight {
-            background-color: var(--color-green);
-            color: #111111;
-            border-color: var(--color-green);
-            box-shadow: 0 0 8px rgba(127, 233, 127, 0.5);
-        }
-
-        .length-pill.missing {
-            background-color: rgba(240, 128, 128, 0.12);
-            border-color: rgba(240, 128, 128, 0.4);
-            color: var(--color-red);
+            background: var(--green);
+            color: var(--ink);
         }
 
         .length-pill.missing:hover {
-            background-color: var(--color-red);
-            color: #111111;
-            border-color: var(--color-red);
-            box-shadow: 0 0 8px rgba(240, 128, 128, 0.5);
+            background: var(--red);
+            color: var(--ink);
         }
 
-        /* Visualizer Panel (SVG) */
+        .length-pill:hover .pill-count,
+        .length-pill.active-highlight .pill-count {
+            color: var(--ink);
+        }
+
+        /* Dial */
         .visualizer-container {
             display: flex;
             justify-content: center;
             align-items: center;
-            background-color: var(--bg-input);
-            border: 2px solid var(--color-border);
-            border-radius: 4px;
-            padding: 10px;
-            height: 380px;
-            position: relative;
+            background: var(--bar);
+            padding: 1em 1ch;
+            height: 26em;
             overflow: hidden;
         }
 
         svg#ruler-svg {
             width: 100%;
             height: 100%;
-            max-width: 360px;
-            max-height: 360px;
+            max-width: 26em;
+            max-height: 26em;
+            font-family: inherit;
         }
 
-        /* SVG styles */
         .svg-ring-bg {
             fill: none;
-            stroke: #2a2a2a;
+            stroke: var(--ink);
             stroke-width: 12;
         }
 
         .svg-ring {
             fill: none;
-            stroke: #333333;
+            stroke: var(--hi);
             stroke-width: 6;
         }
 
         .svg-tick {
-            stroke: #888888;
+            stroke: var(--line);
             stroke-width: 1;
         }
 
         .svg-tick-mark {
-            stroke: #dddddd;
+            stroke: var(--fg);
             stroke-width: 2.5;
         }
 
         .svg-tick-mark.highlighted {
-            stroke: var(--color-blue);
+            stroke: var(--yellow);
             stroke-width: 4.5;
-            filter: drop-shadow(0 0 3px var(--color-blue));
         }
 
         .svg-mark-label {
-            fill: #dddddd;
+            fill: var(--fg);
             font-size: 11px;
-            font-weight: bold;
             text-anchor: middle;
             dominant-baseline: middle;
             paint-order: stroke fill;
-            stroke: var(--bg-input);
-            stroke-width: 2px;
+            stroke: var(--bar);
+            stroke-width: 3px;
         }
 
         .svg-mark-label.highlighted {
-            fill: var(--color-blue);
+            fill: var(--yellow);
+            font-weight: 700;
             font-size: 13px;
         }
 
         .svg-sector-divider {
-            stroke: #222222;
+            stroke: var(--ink);
             stroke-width: 2.5;
         }
 
         .svg-segment-arc {
             fill: none;
             stroke-width: 14;
-            /* Thicker segment dial */
             cursor: pointer;
-            transition: stroke-width 0.15s, filter 0.15s;
         }
 
         .svg-segment-arc:hover {
             stroke-width: 18;
-            filter: brightness(1.2) drop-shadow(0 0 4px currentColor);
         }
 
         .svg-segment-label {
             font-size: 11px;
-            font-weight: bold;
+            font-weight: 700;
             text-anchor: middle;
             dominant-baseline: middle;
-            fill: var(--color-text);
+            fill: var(--fg);
             pointer-events: none;
             paint-order: stroke fill;
-            stroke: #1a1a1a;
+            stroke: var(--bar);
             stroke-width: 3px;
-            /* outlined text to prevent illegible black on dark background markings */
         }
 
         .svg-highlight-overlay {
             fill: none;
-            stroke: var(--color-blue);
+            stroke: var(--yellow);
             stroke-width: 16;
-            stroke-linecap: round;
-            opacity: 0.85;
-            filter: drop-shadow(0 0 6px var(--color-blue));
+            opacity: 0.9;
             pointer-events: none;
         }
 
@@ -425,101 +334,85 @@
         }
 
         .svg-center-text-label {
-            fill: var(--color-muted);
+            fill: var(--dim);
             font-size: 12px;
             text-anchor: middle;
             dominant-baseline: middle;
         }
 
         .svg-center-text-value {
-            fill: var(--color-blue);
+            fill: var(--green);
             font-size: 28px;
-            font-weight: bold;
+            font-weight: 700;
             text-anchor: middle;
             dominant-baseline: middle;
         }
 
-        /* Matrix Table Card */
+        /* Matrix */
         .table-responsive {
             width: 100%;
             overflow-x: auto;
-            border: 1px solid var(--color-border);
-            border-radius: 4px;
-            background-color: var(--bg-input);
         }
 
         table.ruler-table {
             width: 100%;
             border-collapse: collapse;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 13px;
         }
 
         table.ruler-table th,
         table.ruler-table td {
-            border: 1px solid var(--color-border);
-            padding: 8px 10px;
+            border: 1px solid var(--line);
+            padding: 0.2em 1ch;
             text-align: center;
-            min-width: 75px;
-            height: 48px;
+            min-width: 8ch;
         }
 
         table.ruler-table th {
-            background-color: var(--bg-header);
-            color: var(--color-blue);
-            font-weight: 700;
+            background: var(--bar);
+            color: var(--blue);
         }
 
         table.ruler-table th.corner {
-            color: var(--color-muted);
-            font-size: 11px;
-            font-weight: normal;
+            color: var(--dim);
+            font-weight: 400;
+            font-size: 0.85em;
         }
 
         table.ruler-table td {
-            font-weight: bold;
+            font-weight: 700;
             cursor: pointer;
-            transition: all 0.15s;
         }
 
         table.ruler-table td.cell-unique {
-            background-color: var(--color-green);
-            color: #111111;
+            background: var(--green);
+            color: var(--ink);
         }
 
         .cell-subtext {
             display: block;
-            font-size: 9px;
-            font-weight: normal;
+            font-size: 0.75em;
+            font-weight: 400;
             opacity: 0.8;
-            margin-top: 2px;
         }
 
-        /* Hover effect highlight classes */
-        .row-highlight {
-            background-color: rgba(124, 178, 240, 0.08) !important;
-        }
-
+        .row-highlight,
         .col-highlight {
-            background-color: rgba(124, 178, 240, 0.08) !important;
+            background: var(--hi) !important;
+            color: var(--yellow) !important;
         }
 
         .cell-highlight {
-            background-color: var(--color-blue) !important;
-            color: #111111 !important;
-            box-shadow: 0 0 10px rgba(124, 178, 240, 0.6);
-            transform: scale(1.05);
-            z-index: 2;
-            position: relative;
+            background: var(--fg) !important;
+            color: var(--ink) !important;
+            outline: 2px solid var(--yellow);
+            outline-offset: -2px;
         }
 
-        /* Graph Panel Styling */
-        /* Link color (stroke attribute) shows the edit, as in solution_graph.html */
+        /* Exploration graph. Link color (stroke attribute) shows the edit, as in solution_graph.html */
         .graph-link {
             stroke-width: 1.5;
             stroke-dasharray: 3, 3;
-            opacity: 0.55;
-            transition: opacity 0.2s, stroke-width 0.2s;
+            opacity: 0.6;
         }
 
         .graph-link.highlighted {
@@ -530,180 +423,169 @@
 
         .graph-node-group {
             cursor: pointer;
-            transition: transform 0.15s, filter 0.15s;
-            transform-origin: 0px 0px;
-        }
-
-        .graph-node-group:hover {
-            transform: scale(1.06);
-            filter: drop-shadow(0 0 5px var(--color-blue));
         }
 
         .graph-node-rect {
             stroke-width: 1.5;
-            stroke: #222222;
-            transition: stroke-width 0.15s, stroke 0.15s;
+            stroke: var(--ink);
         }
 
         .graph-node-group:hover .graph-node-rect {
-            stroke: var(--color-blue);
-            stroke-width: 2.5;
+            fill: var(--fg);
+            stroke: var(--fg);
         }
 
         .graph-node-text {
+            font-family: inherit;
             font-size: 11px;
-            font-weight: bold;
+            font-weight: 700;
             text-anchor: middle;
             dominant-baseline: middle;
             pointer-events: none;
-            fill: #111111;
-            transition: fill 0.15s;
-        }
-
-        .graph-node-group:hover .graph-node-text {
-            fill: #ffffff;
+            fill: var(--ink);
         }
 
         .graph-node-rect.complete-minimal {
-            fill: var(--color-green);
+            fill: var(--green);
         }
 
         .graph-node-rect.complete-not-minimal {
-            fill: var(--color-blue);
+            fill: var(--blue);
         }
 
         .graph-node-rect.current {
-            fill: var(--bg-card);
-            stroke: var(--color-blue);
-            stroke-width: 3;
+            fill: var(--bar);
+            stroke: var(--yellow);
+            stroke-width: 2;
         }
 
         .graph-node-text.current {
-            fill: var(--color-blue);
+            fill: var(--yellow);
         }
 
         .graph-column-title {
-            fill: var(--color-muted);
+            fill: var(--dim);
+            font-family: inherit;
             font-size: 12px;
-            font-weight: bold;
             text-anchor: middle;
         }
 
         .graph-more-text {
-            fill: var(--color-muted);
+            fill: var(--blue);
+            font-family: inherit;
             font-size: 11px;
             text-anchor: middle;
             cursor: pointer;
         }
 
         .graph-more-text:hover {
-            fill: var(--color-blue);
+            fill: var(--green);
         }
 
         .graph-legend {
-            font-size: 11px;
-            color: var(--color-muted);
-            margin-bottom: 10px;
+            color: var(--dim);
+            margin-bottom: 0.8em;
+            line-height: 1.6;
         }
 
         .legend-swatch {
             display: inline-block;
-            width: 12px;
-            height: 12px;
-            margin: 0 4px 0 12px;
-            vertical-align: -2px;
-            border-radius: 2px;
+            width: 1ch;
+            height: 1em;
+            margin: 0 0.5ch 0 1.5ch;
+            vertical-align: -0.15em;
         }
 
         .legend-swatch.complete-minimal {
-            background-color: var(--color-green);
+            background: var(--green);
         }
 
         .legend-swatch.complete-not-minimal {
-            background-color: var(--color-blue);
+            background: var(--blue);
         }
 
         .legend-line {
             display: inline-block;
-            width: 22px;
+            width: 3ch;
             height: 3px;
-            margin: 0 4px 0 12px;
-            vertical-align: 3px;
+            margin: 0 0.5ch 0 1.5ch;
+            vertical-align: 0.25em;
+        }
+
+        .graph-container {
+            height: 36em;
+            display: block;
+            overflow: auto;
+            padding: 0;
+        }
+
+        #exploration-svg {
+            display: block;
+            margin: 0 auto;
         }
 
         /* Footer */
         .footer {
-            margin-top: 30px;
+            margin-top: 2em;
+            padding-top: 1em;
+            border-top: 1px dashed var(--line);
             text-align: center;
-            padding-top: 20px;
-            border-top: 2px dashed var(--color-border);
         }
 
         .share-btn-container {
             display: flex;
+            flex-wrap: wrap;
             justify-content: center;
-            margin-bottom: 25px;
-        }
-
-        .btn-share {
-            padding: 14px 30px;
-            font-size: 16px;
-            letter-spacing: 0.5px;
+            gap: 0.4em 3ch;
+            margin-bottom: 1.4em;
         }
 
         .copyright {
-            font-size: 11px;
-            color: var(--color-muted);
+            color: var(--dim);
         }
-
     </style>
 </head>
 
 <body>
     <div class="container">
         <!-- ASCII Banner Header -->
-        <pre class="banner-pre">
- ____  ____   _   ____  ____ _____     ____ ___ ____   ____ _   _ _      _    ____     ____  _   _ _    _____ ____  ____
-/ ___||  _ \ / \ |  _ \/ ___| ____|   / ___|_ _|  _ \ / ___| | | | |    / \  |  _ \   |  _ \| | | | |  | ____|  _ \/ ___|
-\___ \| |_) / _ \| |_) \___ \  _|    | |    | || |_) | |   | | | | |   / _ \ | |_) |  | |_) | | | | |  |  _| | |_) \___ \
- ___) |  __/ ___ \  _ < ___) ||___   | |___ | ||  _ <| |___| |_| | |_ / ___ \|  _ <   |  _ <| |_| | |__| |___|  _ < ___) |
-|____/|_| /_/   \_\| \_\____/_____|   \____|___|_| \_\\____|\___/|___/_/   \_\_| \_\  |_| \_\\___/|____|_____|_| \_\____/ </pre>
-        <div class="subtitle">[ SYSTEM <span id="tool-version">v0.11.0</span> ] // COMPLETE SPARSE CIRCULAR RULER
-            ANALYZER</div>
+        <pre class="banner-pre" role="img" aria-label="Sparse Circular Rulers">
+<span class="r"> ____  ____   _   ____  ____ _____  </span><span class="g">   ____ ___ ____   ____ _   _ _      _    ____   </span><span class="b">  ____  _   _ _    _____ ____  ____</span>
+<span class="r">/ ___||  _ \ / \ |  _ \/ ___| ____| </span><span class="g">  / ___|_ _|  _ \ / ___| | | | |    / \  |  _ \  </span><span class="b"> |  _ \| | | | |  | ____|  _ \/ ___|</span>
+<span class="r">\___ \| |_) / _ \| |_) \___ \  _|   </span><span class="g"> | |    | || |_) | |   | | | | |   / _ \ | |_) | </span><span class="b"> | |_) | | | | |  |  _| | |_) \___ \</span>
+<span class="r"> ___) |  __/ ___ \  _ &lt; ___) ||___  </span><span class="g"> | |___ | ||  _ &lt;| |___| |_| | |_ / ___ \|  _ &lt;  </span><span class="b"> |  _ &lt;| |_| | |__| |___|  _ &lt; ___) |</span>
+<span class="r">|____/|_| /_/   \_\| \_\____/_____| </span><span class="g">  \____|___|_| \_\\____|\___/|___/_/   \_\_| \_\ </span><span class="b"> |_| \_\\___/|____|_____|_| \_\____/</span></pre>
+        <div class="subtitle"><span id="tool-version" data-cargo-toml>v0.11.0</span> · complete sparse circular ruler analyzer</div>
 
         <!-- Error Alert -->
         <div class="alert" id="error-alert">
-            <strong>ERROR:</strong> <span id="error-text">Invalid input sequence.</span>
+            ✗ error: <span id="error-text">Invalid input sequence.</span>
         </div>
 
         <!-- Upper Control Panel -->
-        <div class="card">
-            <div class="card-header">
-                <span>[ RULER DEFINITION INPUT ]</span>
-            </div>
+        <section class="frame">
+            <div class="frame-title"><span>ruler input</span></div>
 
             <div class="input-row">
-                <div class="input-wrapper">
+                <label class="prompt-line"><span class="ps1">$</span>
                     <input type="text" id="ruler-input" value="1, 2, 3" placeholder="e.g. 1, 2, 3 or 1 2 6 4"
-                        autocomplete="off">
-                </div>
-                <button type="button" class="btn btn-primary" id="btn-analyze">&gt;_ ANALYZE</button>
-                <button type="button" class="btn btn-success" id="btn-canonicalize">* CANONICALIZE</button>
+                        autocomplete="off" spellcheck="false" aria-label="Ruler segments">
+                </label>
+                <button type="button" class="btn" id="btn-analyze">analyze</button>
+                <button type="button" class="btn secondary" id="btn-canonicalize">canonicalize</button>
             </div>
 
-            <div class="presets-title">Presets:</div>
+            <div class="section-label">presets</div>
             <div class="presets-list" id="presets-container">
                 <!-- Preset Badges will load here -->
             </div>
-        </div>
+        </section>
 
         <!-- Status & Visualizer Layout -->
         <div class="main-layout">
-            <!-- Left Panel: Circle SVG Visualizer (Swapped placement) -->
-            <div class="card" style="min-height: 485px;">
-                <div class="card-header">
-                    <span>[ CIRCULAR REPRESENTATION DIAL ]</span>
-                </div>
+            <!-- Left Panel: Circle SVG Visualizer -->
+            <section class="frame">
+                <div class="frame-title"><span>dial</span></div>
 
                 <div class="visualizer-container">
                     <svg id="ruler-svg" viewBox="0 0 400 400">
@@ -722,75 +604,66 @@
 
                         <!-- Center Display -->
                         <g transform="translate(200, 200)">
-                            <text y="-18" class="svg-center-text-label">LENGTH (L)</text>
+                            <text y="-18" class="svg-center-text-label">length (L)</text>
                             <text y="15" id="svg-center-value" class="svg-center-text-value">0</text>
                             <text y="42" id="svg-center-sub" class="svg-center-text-label">0 segments</text>
                         </g>
                     </svg>
                 </div>
-            </div>
+            </section>
 
-            <!-- Right Panel: Summary & Metrics (Swapped placement) -->
-            <div class="card" style="min-height: 485px; display: flex; flex-direction: column;">
-                <div class="card-header">
-                    <span>[ METRICS & COMPLETENESS ]</span>
-                </div>
+            <!-- Right Panel: Summary & Metrics -->
+            <section class="frame metrics">
+                <div class="frame-title"><span>metrics</span></div>
 
                 <div style="flex-grow: 1;">
-                    <!-- Ruler Properties Stats Table -->
                     <div class="stat-row">
-                        <span class="stat-label">Total Length (L):</span>
+                        <span class="stat-label">total length (L)</span>
                         <span class="stat-value" id="stat-length">-</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Number of Segments (k):</span>
+                        <span class="stat-label">segments (k)</span>
                         <span class="stat-value" id="stat-segments">-</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Minimality Lower Bound:</span>
+                        <span class="stat-label">minimality lower bound</span>
                         <span class="stat-value" id="stat-lower-bound">-</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Minimality Upper Bound:</span>
+                        <span class="stat-label">minimality upper bound</span>
                         <span class="stat-value" id="stat-upper-bound">-</span>
                     </div>
-
                     <div class="stat-row">
-                        <span class="stat-label">Known Minimal k at L:</span>
+                        <span class="stat-label">known minimal k at L</span>
                         <span class="stat-value" id="stat-known-k">-</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Known Minimal Solutions at L:</span>
+                        <span class="stat-label">known minimal solutions at L</span>
                         <span class="stat-value" id="stat-known-count">-</span>
                     </div>
-
-                    <!-- Line Items instead of Checkboxes -->
                     <div class="stat-row">
-                        <span class="stat-label">Complete:</span>
+                        <span class="stat-label">complete</span>
                         <span class="stat-value" id="stat-complete">-</span>
                     </div>
                     <div class="stat-row">
-                        <span class="stat-label">Minimal:</span>
+                        <span class="stat-label">minimal</span>
                         <span class="stat-value" id="stat-minimal">-</span>
                     </div>
                 </div>
 
-                <!-- Live status terminal log -->
+                <!-- Live status line -->
                 <div id="terminal-status">$ Idle. Enter a ruler above to start analysis.</div>
 
-                <div class="presets-title">MEASURABLE DISTANCES (1 .. L, × = ARCS MEASURING IT):</div>
+                <div class="section-label">measurable distances 1..L <span class="dim">(× = arcs measuring it)</span></div>
                 <div class="lengths-grid" id="lengths-container">
                     <!-- Length cells will load here -->
                 </div>
-            </div>
+            </section>
         </div>
 
         <!-- Lower Section: Transition Matrix Table -->
-        <div class="card">
-            <div class="card-header">
-                <span>[ SEGMENT DISTANCE TRANSITION MATRIX ]</span>
-                <span style="font-size:12px; color:var(--color-muted);">HOVER CELLS TO TRACE ROUTE</span>
-            </div>
+        <section class="frame">
+            <div class="frame-title"><span>distance matrix</span><span>hover cells to trace the arc</span></div>
             <div class="table-responsive">
                 <table class="ruler-table" id="matrix-table">
                     <thead>
@@ -803,900 +676,45 @@
                     </tbody>
                 </table>
             </div>
-        </div>
+        </section>
 
         <!-- Exploration Graph Panel -->
-        <div class="card">
-            <div class="card-header">
-                <span>[ RULER SPACE EXPLORATION GRAPH ]</span>
-                <label style="font-size:12px; color:var(--color-muted); cursor:pointer;">
-                    <input type="checkbox" id="graph-minimal-only"> MINIMAL ONLY</label>
+        <section class="frame">
+            <div class="frame-title"><span>neighbors</span>
+                <label style="cursor:pointer;"><input type="checkbox" id="graph-minimal-only"> minimal only</label>
             </div>
             <div class="graph-legend">
-                Complete rulers one edit away (click to explore):
-                <span class="legend-swatch complete-minimal"></span> minimal
-                <span class="legend-swatch complete-not-minimal"></span> complete, not minimal
-                <br>Links:
-                <span class="legend-line" style="background:#7cb2f0"></span> add / subtract 1
-                <span class="legend-line" style="background:#7fe97f"></span> split (+1) / merge (−1)
-                <span class="legend-line" style="background:#888888"></span> split / merge, same length
+                complete rulers one edit away (click to explore):
+                <span class="legend-swatch complete-minimal"></span>minimal
+                <span class="legend-swatch complete-not-minimal"></span>complete, not minimal
+                <br>links:
+                <span class="legend-line" style="background:var(--blue)"></span>add / subtract 1
+                <span class="legend-line" style="background:var(--green)"></span>split (+1) / merge (−1)
+                <span class="legend-line" style="background:var(--dim)"></span>split / merge, same length
             </div>
-            <div class="visualizer-container" style="height: 520px; display: block; overflow: auto;">
-                <svg id="exploration-svg" viewBox="0 0 800 460" width="800" height="460"
-                    style="display: block; margin: 0 auto; background-color: var(--bg-input);">
+            <div class="visualizer-container graph-container">
+                <svg id="exploration-svg" viewBox="0 0 800 460" width="800" height="460">
                     <g id="graph-links"></g>
                     <g id="graph-nodes"></g>
                 </svg>
             </div>
-        </div>
+        </section>
 
         <!-- Footer with Share Ruler Button -->
         <div class="footer">
             <div class="share-btn-container">
-                <a class="btn btn-success btn-share" id="link-graph" href="solution_graph.html"
-                    style="margin-right: 12px; text-decoration: none;">FIND IN 3D SOLUTION GRAPH</a>
-                <button type="button" class="btn btn-primary btn-share" id="btn-copy-link"
-                    style="margin-right: 12px;">COPY LINK</button>
-                <button type="button" class="btn btn-primary btn-share" id="btn-share">SHARE THIS RULER (EMAIL
-                    LOG)</button>
+                <a class="btn" id="link-graph" href="solution_graph.html">find in 3d solution graph</a>
+                <button type="button" class="btn secondary" id="btn-copy-link">copy link</button>
+                <button type="button" class="btn secondary" id="btn-share">share this ruler (email)</button>
             </div>
             <div class="copyright">
-                SPARSE CIRCULAR RULERS ANALYZER // MCH RETRO WEB SUITE // MITCHELLHAUGEN.COM
+                sparse circular rulers · <a href="https://mitchellhaugen.com/tools/">mitchellhaugen.com/tools</a>
             </div>
         </div>
     </div>
 
     <script src="common.js"></script>
-    <script>
-        // Preset rulers (both complete and incomplete for demonstration)
-        const RULER_PRESETS = [
-            { name: "[1, 2, 3] (L=6, k=3, Complete)", seq: [1, 2, 3] },
-            { name: "[1, 3, 2, 7] (L=13, k=4, Complete)", seq: [1, 3, 2, 7] },
-            { name: "[1, 3, 10, 2, 5] (L=21, k=5, Complete)", seq: [1, 3, 10, 2, 5] },
-            { name: "[1, 2, 5, 4, 6, 13] (L=31, k=6, Complete)", seq: [1, 2, 5, 4, 6, 13] },
-            { name: "[1, 2, 10, 19, 4, 7, 9, 5] (L=57, k=8, Complete)", seq: [1, 2, 10, 19, 4, 7, 9, 5] },
-            { name: "[1, 2, 6, 18, 22, 7, 5, 16, 4, 10] (L=91, k=10, Complete)", seq: [1, 2, 6, 18, 22, 7, 5, 16, 4, 10] },
-            { name: "[1, 1, 4, 13, 16, 8, 1, 11, 3, 7, 40, 1, 25] (L=131, k=13, Complete)", seq: [1, 1, 4, 13, 16, 8, 1, 11, 3, 7, 40, 1, 25] },
-            { name: "[1, 3, 8, 12, 7] (L=31, k=5, Incomplete Demo)", seq: [1, 3, 8, 12, 7] },
-            { name: "[2, 2, 2] (L=6, k=3, Incomplete Demo)", seq: [2, 2, 2] }
-        ];
-
-        const SVG_NS = "http://www.w3.org/2000/svg";
-        const IDLE_MESSAGE = `$ Idle. Hover cell, segment or graph node to inspect.`;
-
-        // Set up DOM elements
-        const rulerInput = document.getElementById('ruler-input');
-        const btnAnalyze = document.getElementById('btn-analyze');
-        const btnCanonicalize = document.getElementById('btn-canonicalize');
-        const btnShare = document.getElementById('btn-share');
-        const btnCopyLink = document.getElementById('btn-copy-link');
-        const linkGraph = document.getElementById('link-graph');
-        const errorAlert = document.getElementById('error-alert');
-        const errorText = document.getElementById('error-text');
-
-        const statLength = document.getElementById('stat-length');
-        const statSegments = document.getElementById('stat-segments');
-        const statLowerBound = document.getElementById('stat-lower-bound');
-        const statUpperBound = document.getElementById('stat-upper-bound');
-        const statKnownK = document.getElementById('stat-known-k');
-        const statKnownCount = document.getElementById('stat-known-count');
-
-        const statComplete = document.getElementById('stat-complete');
-        const statMinimal = document.getElementById('stat-minimal');
-
-        const terminalStatus = document.getElementById('terminal-status');
-        const lengthsContainer = document.getElementById('lengths-container');
-        const presetsContainer = document.getElementById('presets-container');
-
-        // SVG Elements
-        const svgTicks = document.getElementById('svg-ticks');
-        const svgSegmentArcs = document.getElementById('svg-segment-arcs');
-        const svgSectorDividers = document.getElementById('svg-sector-dividers');
-        const svgMarkLabels = document.getElementById('svg-mark-labels');
-        const svgHighlightOverlays = document.getElementById('svg-highlight-overlays');
-        const svgCenterValue = document.getElementById('svg-center-value');
-        const svgCenterSub = document.getElementById('svg-center-sub');
-
-        // Matrix table elements
-        const matrixHeaderRow = document.getElementById('matrix-header-row');
-        const matrixBody = document.getElementById('matrix-body');
-
-        // Exploration graph elements
-        const graphMinimalOnly = document.getElementById('graph-minimal-only');
-
-        // Current state
-        let currentRuler = [];
-        let currentL = 0;
-        let currentK = 0;
-        let prefix = [0]; // prefix sums over the ruler written out twice, so arcs can wrap
-        let distancePathsMap = new Map(); // Maps distance -> array of {start, count}
-        let graphShowAll = false; // whether the exploration graph lists every neighbor
-
-        // Initialize presets in UI
-        function loadPresets() {
-            presetsContainer.innerHTML = '';
-            RULER_PRESETS.forEach(preset => {
-                const badge = document.createElement('span');
-                badge.className = 'preset-badge';
-                badge.textContent = preset.name;
-                badge.addEventListener('click', () => {
-                    rulerInput.value = preset.seq.join(', ');
-                    analyzeCurrentRuler();
-                });
-                presetsContainer.appendChild(badge);
-            });
-        }
-
-        // Length of the arc of 'count' segments starting at segment 'start' (wrapping around)
-        function arcLength(start, count) {
-            return prefix[start + count] - prefix[start];
-        }
-
-        function compareSequences(a, b) {
-            for (let i = 0; i < a.length; i++) {
-                if (a[i] !== b[i]) return a[i] - b[i];
-            }
-            return 0;
-        }
-
-        // Run full analysis on the current input ruler
-        function analyzeCurrentRuler() {
-            errorAlert.style.display = 'none';
-            try {
-                const parsed = parseRuler(rulerInput.value);
-                currentRuler = parsed;
-                currentK = parsed.length;
-                currentL = parsed.reduce((sum, val) => sum + val, 0);
-
-                prefix = [0];
-                for (let i = 0; i < 2 * currentK; i++) {
-                    prefix.push(prefix[i] + currentRuler[i % currentK]);
-                }
-
-                // Every arc of 1..k segments, grouped by the distance it measures
-                distancePathsMap.clear();
-                for (let startIdx = 0; startIdx < currentK; startIdx++) {
-                    for (let count = 1; count <= currentK; count++) {
-                        const sum = arcLength(startIdx, count);
-                        if (!distancePathsMap.has(sum)) {
-                            distancePathsMap.set(sum, []);
-                        }
-                        distancePathsMap.get(sum).push({ start: startIdx, count: count });
-                    }
-                }
-
-                graphShowAll = false;
-                updateMetricsUI();
-                renderSVGVisualizer();
-                renderMatrixTable();
-                renderLengthsGrid();
-                renderExplorationGraph();
-
-                const rulerText = currentRuler.join(',');
-                if (decodeURIComponent(location.hash.slice(1)) !== rulerText) {
-                    history.replaceState(null, '', `#${rulerText}`);
-                }
-                linkGraph.href = `solution_graph.html#find=${rulerText}`;
-
-                setTerminalMessage(`$ Ruler [${currentRuler.join(', ')}] successfully analyzed. L=${currentL}, k=${currentK}.`);
-
-            } catch (err) {
-                showError(err.message);
-                setTerminalMessage(`$ ERROR: Failed to analyze ruler. ${err.message}`);
-            }
-        }
-
-        // Show parsing error alert
-        function showError(msg) {
-            errorText.textContent = msg;
-            errorAlert.style.display = 'block';
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        // Set terminal emulator status line
-        function setTerminalMessage(msg) {
-            terminalStatus.textContent = msg;
-        }
-
-        // Helper to check if ruler is complete
-        function checkCompleteness() {
-            return isComplete(currentRuler);
-        }
-
-        // Update metrics and line items
-        function updateMetricsUI() {
-            statLength.textContent = currentL;
-            statSegments.textContent = currentK;
-
-            const lb = lowerBound(currentL);
-            const ub = upperBound(currentL);
-            statLowerBound.textContent = lb;
-            statUpperBound.textContent = ub;
-
-            if (currentL <= KNOWN_MAX_LENGTH) {
-                statKnownK.textContent = KNOWN_MIN_SEGMENTS[currentL];
-                statKnownCount.textContent = KNOWN_SOLUTION_COUNTS[currentL].toLocaleString('en-US');
-            } else {
-                statKnownK.textContent = `unknown (L > ${KNOWN_MAX_LENGTH})`;
-                statKnownCount.textContent = '-';
-            }
-
-            // Calculate Completeness
-            const complete = checkCompleteness();
-            if (complete) {
-                statComplete.textContent = "YES";
-                statComplete.className = "stat-value yes";
-                statComplete.setAttribute('title', "All distances 1.." + (currentL - 1) + " are measurable");
-            } else {
-                statComplete.textContent = "NO";
-                statComplete.className = "stat-value no";
-                statComplete.setAttribute('title', "Some distances are missing");
-            }
-
-            // Set text label based on minimality
-            const minimal = minimality(currentL, currentK, complete);
-            if (minimal === "Yes") {
-                statMinimal.textContent = "YES";
-                statMinimal.className = "stat-value yes";
-                statMinimal.setAttribute('title', "Achieves completeness with absolute minimum segments");
-            } else if (minimal === "No") {
-                const targetText = currentL <= KNOWN_MAX_LENGTH ? KNOWN_MIN_SEGMENTS[currentL] : '≤' + ub;
-                statMinimal.textContent = "NO";
-                statMinimal.className = "stat-value no";
-                statMinimal.setAttribute('title', complete
-                    ? `Complete rulers exist with fewer segments, target is ${targetText}`
-                    : 'Only complete rulers can be minimal');
-            } else {
-                statMinimal.textContent = "MAYBE";
-                statMinimal.className = "stat-value maybe";
-                statMinimal.setAttribute('title', `k satisfies bounds: ${lb} ≤ k ≤ ${ub}`);
-            }
-        }
-
-        function svgElement(tag, attributes) {
-            const element = document.createElementNS(SVG_NS, tag);
-            for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-            return element;
-        }
-
-        // Angle on the dial of coordinate x, with 0 at north
-        function dialAngle(x) {
-            return (2 * Math.PI * x) / currentL - Math.PI / 2;
-        }
-
-        // SVG path of an arc on the dial from coordinate 'from' covering 'dist' units
-        function dialArcPath(from, dist, radius) {
-            const Cx = 200, Cy = 200;
-            if (dist === currentL) {
-                return `M ${Cx} ${Cy - radius} A ${radius} ${radius} 0 1 1 ${Cx} ${Cy + radius} A ${radius} ${radius} 0 1 1 ${Cx} ${Cy - radius}`;
-            }
-            const a0 = dialAngle(from), a1 = dialAngle(from + dist);
-            const largeArc = dist > currentL / 2 ? 1 : 0;
-            return `M ${Cx + radius * Math.cos(a0)} ${Cy + radius * Math.sin(a0)} A ${radius} ${radius} 0 ${largeArc} 1 ${Cx + radius * Math.cos(a1)} ${Cy + radius * Math.sin(a1)}`;
-        }
-
-        // Render Circular SVG dial representing ruler segment marks
-        function renderSVGVisualizer() {
-            // Reset contents
-            svgTicks.innerHTML = '';
-            svgSegmentArcs.innerHTML = '';
-            svgSectorDividers.innerHTML = '';
-            svgMarkLabels.innerHTML = '';
-            svgHighlightOverlays.innerHTML = '';
-
-            // Set values inside the circle
-            svgCenterValue.textContent = currentL;
-            svgCenterSub.textContent = `${currentK} segments`;
-
-            const Cx = 200;
-            const Cy = 200;
-            const R_dial = 130;
-
-            // Marks (segment boundaries) as coordinates 0..L-1
-            const marks = new Set(prefix.slice(0, currentK));
-
-            // 1. Draw individual ticks around dial for all units 0..L-1
-            for (let x = 0; x < currentL; x++) {
-                const angle = dialAngle(x);
-                const isMark = marks.has(x);
-                const rStart = R_dial - (isMark ? 14 : 7);
-                const tick = svgElement("line", {
-                    x1: Cx + rStart * Math.cos(angle),
-                    y1: Cy + rStart * Math.sin(angle),
-                    x2: Cx + R_dial * Math.cos(angle),
-                    y2: Cy + R_dial * Math.sin(angle),
-                    class: isMark ? "svg-tick-mark" : "svg-tick"
-                });
-                if (isMark) tick.setAttribute("id", `svg-tick-mark-${x}`);
-                svgTicks.appendChild(tick);
-            }
-
-            // 2. Draw colorful segment arcs around the dial
-            const arcColors = [
-                '#7cb2f0', '#fbcfe8', '#fed7aa', '#d8b4fe',
-                '#fef08a', '#99f6e4', '#e9d5ff', '#fdba74'
-            ];
-            // Approximate width of one character of the 11px labels
-            const charWidth = 6.8;
-            let lastMarkLabelEnd = -Infinity;
-
-            for (let i = 0; i < currentK; i++) {
-                const segVal = currentRuler[i];
-                const startVal = prefix[i];
-                const endVal = prefix[i + 1];
-                const startAngle = dialAngle(startVal);
-                const midAngle = dialAngle(startVal + segVal / 2);
-
-                const arcPath = svgElement("path", {
-                    d: dialArcPath(startVal, segVal, R_dial),
-                    class: "svg-segment-arc",
-                    stroke: arcColors[i % arcColors.length],
-                    id: `svg-segment-arc-${i}`
-                });
-                arcPath.addEventListener('mouseenter', () => {
-                    highlightMatrixPath(i, 1);
-                    setTerminalMessage(`$ Inspecting segment s${i}: length = ${segVal} (from coordinate ${startVal} to ${endVal % currentL})`);
-                });
-                arcPath.addEventListener('mouseleave', () => {
-                    clearTableHighlights();
-                    setTerminalMessage(IDLE_MESSAGE);
-                });
-                svgSegmentArcs.appendChild(arcPath);
-
-                // 3. Draw dividing line (radial line) at marks
-                svgSectorDividers.appendChild(svgElement("line", {
-                    x1: Cx + (R_dial - 25) * Math.cos(startAngle),
-                    y1: Cy + (R_dial - 25) * Math.sin(startAngle),
-                    x2: Cx + R_dial * Math.cos(startAngle),
-                    y2: Cy + R_dial * Math.sin(startAngle),
-                    class: "svg-sector-divider"
-                }));
-
-                // 4. Label inside the sector, shortened or left out when the sector is too narrow
-                //    (hovering the segment still names it)
-                const rLabel = R_dial - 22;
-                const room = (2 * Math.PI * segVal / currentL) * rLabel;
-                const label = [`s${i}:${segVal}`, `${segVal}`].find(text => text.length * charWidth + 4 <= room);
-                if (label) {
-                    const textLabel = svgElement("text", {
-                        x: Cx + rLabel * Math.cos(midAngle),
-                        y: Cy + rLabel * Math.sin(midAngle),
-                        class: "svg-segment-label"
-                    });
-                    textLabel.textContent = label;
-                    svgSegmentArcs.appendChild(textLabel);
-                }
-
-                // 5. Outer mark coordinate labels, skipping those that would overlap the previous one
-                //    or the label at 0
-                const rMarkLabel = R_dial + 16;
-                const position = (2 * Math.PI * startVal / currentL) * rMarkLabel;
-                const halfWidth = (String(startVal).length * charWidth) / 2 + 2;
-                const firstLabelHalfWidth = charWidth / 2 + 2;
-                const circumference = 2 * Math.PI * rMarkLabel;
-                if (i === 0 || (position - halfWidth >= lastMarkLabelEnd &&
-                    position + halfWidth <= circumference - firstLabelHalfWidth)) {
-                    lastMarkLabelEnd = position + halfWidth;
-                    const markText = svgElement("text", {
-                        x: Cx + rMarkLabel * Math.cos(startAngle),
-                        y: Cy + rMarkLabel * Math.sin(startAngle),
-                        class: "svg-mark-label",
-                        id: `svg-mark-label-${startVal}`
-                    });
-                    markText.textContent = startVal;
-                    svgMarkLabels.appendChild(markText);
-                }
-            }
-        }
-
-        // Draw an overlay over the arc of 'count' segments starting at segment 'startSegIdx'.
-        // Further overlays (several arcs measuring one distance) are drawn on inner rings.
-        function drawHighlightOverlay(startSegIdx, count) {
-            const R_dial = 130;
-            const layer = svgHighlightOverlays.childElementCount;
-            const startMarkVal = prefix[startSegIdx];
-            const dist = arcLength(startSegIdx, count);
-
-            const overlay = svgElement("path", {
-                d: dialArcPath(startMarkVal, dist, layer === 0 ? R_dial : R_dial - 6 - 11 * layer),
-                class: layer === 0 ? "svg-highlight-overlay" : "svg-highlight-overlay inner"
-            });
-            svgHighlightOverlays.appendChild(overlay);
-
-            // Highlight starting and ending tick marks and coordinate labels on the dial
-            for (const coordinate of [startMarkVal, (startMarkVal + dist) % currentL]) {
-                document.getElementById(`svg-tick-mark-${coordinate}`)?.classList.add('highlighted');
-                document.getElementById(`svg-mark-label-${coordinate}`)?.classList.add('highlighted');
-            }
-        }
-
-        function clearHighlightOverlay() {
-            svgHighlightOverlays.innerHTML = '';
-            document.querySelectorAll('.svg-tick-mark.highlighted, .svg-mark-label.highlighted')
-                .forEach(element => element.classList.remove('highlighted'));
-        }
-
-        // Render achieved lengths grid cells (1 .. L)
-        function renderLengthsGrid() {
-            lengthsContainer.innerHTML = '';
-
-            for (let d = 1; d <= currentL; d++) {
-                const pill = document.createElement('div');
-                const paths = distancePathsMap.get(d) || [];
-                const isAchieved = paths.length > 0;
-
-                pill.className = `length-pill ${isAchieved ? 'achieved' : 'missing'}`;
-                pill.textContent = `${isAchieved ? '✓' : '✗'} ${d}`;
-                pill.setAttribute('id', `length-pill-${d}`);
-
-                if (isAchieved) {
-                    const countText = document.createElement('span');
-                    countText.className = 'pill-count';
-                    countText.textContent = `×${paths.length}`;
-                    pill.appendChild(countText);
-
-                    const describe = p => `s${p.start}..s${(p.start + p.count - 1) % currentK}`;
-                    pill.setAttribute('title', `Length ${d} achieved by ${paths.length} arc(s):\n` +
-                        paths.map(p => ` - ${describe(p)} (${p.count} segment${p.count === 1 ? '' : 's'})`).join('\n'));
-
-                    pill.addEventListener('mouseenter', () => {
-                        highlightGridPaths(paths);
-                        setTerminalMessage(`$ Length ${d} achieved by: ` + paths.map(describe).join(' OR '));
-                    });
-
-                    pill.addEventListener('mouseleave', () => {
-                        clearTableHighlights();
-                        setTerminalMessage(IDLE_MESSAGE);
-                    });
-
-                } else {
-                    pill.setAttribute('title', `Length ${d} is NOT measurable by any contiguous segments.`);
-
-                    pill.addEventListener('mouseenter', () => {
-                        setTerminalMessage(`$ UNMEASURABLE: Length ${d} cannot be formed by this ruler.`);
-                    });
-                    pill.addEventListener('mouseleave', () => {
-                        setTerminalMessage(IDLE_MESSAGE);
-                    });
-                }
-
-                lengthsContainer.appendChild(pill);
-            }
-        }
-
-        // Highlight cells and dial arcs for every arc measuring one distance
-        function highlightGridPaths(paths) {
-            clearTableHighlights();
-            paths.forEach(p => {
-                const cell = document.getElementById(`cell-${p.start}-${p.count}`);
-                if (cell) cell.classList.add('cell-highlight');
-                drawHighlightOverlay(p.start, p.count);
-            });
-        }
-
-        // Highlight corresponding starting row and column segment count headers when hovering SVG
-        function highlightMatrixPath(startIdx, count) {
-            clearTableHighlights();
-
-            const cell = document.getElementById(`cell-${startIdx}-${count}`);
-            if (cell) cell.classList.add('cell-highlight');
-
-            const rowHeader = document.getElementById(`row-header-${startIdx}`);
-            const colHeader = document.getElementById(`col-header-${count}`);
-            if (rowHeader) rowHeader.classList.add('row-highlight');
-            if (colHeader) colHeader.classList.add('col-highlight');
-
-            drawHighlightOverlay(startIdx, count);
-        }
-
-        // Clear all highlighted styles across elements
-        function clearTableHighlights() {
-            document.querySelectorAll('.cell-highlight').forEach(c => c.classList.remove('cell-highlight'));
-            document.querySelectorAll('.col-highlight, .row-highlight').forEach(h => {
-                h.classList.remove('col-highlight');
-                h.classList.remove('row-highlight');
-            });
-            document.querySelectorAll('.length-pill.active-highlight').forEach(p => p.classList.remove('active-highlight'));
-            clearHighlightOverlay();
-        }
-
-        // Render revamped transition table
-        // Rows = Starting segments s_0..s_(k-1) (first column)
-        // Columns = Number of segments 1..k-1 (across the top)
-        function renderMatrixTable() {
-            matrixHeaderRow.innerHTML = '<th class="corner">Start \\ Count</th>';
-            matrixBody.innerHTML = '';
-
-            // 1. Calculate occurrence counts for repeat coloring (only for columns 1 to k-1)
-            const countMap = new Map();
-            for (let i = 0; i < currentK; i++) {
-                for (let j = 1; j < currentK; j++) {
-                    const dist = arcLength(i, j);
-                    countMap.set(dist, (countMap.get(dist) || 0) + 1);
-                }
-            }
-
-            // Pre-assign colors
-            const repeatColorsPalette = [
-                '#f08080', '#bae6fd', '#d8b4fe', '#fef08a',
-                '#fed7aa', '#99f6e4', '#e9d5ff', '#fdba74',
-                '#fecdd3', '#a5f3fc', '#d9f99d', '#fde047'
-            ];
-
-            const repeatColorMap = new Map();
-            let colorIdx = 0;
-            countMap.forEach((count, dist) => {
-                if (count > 1) {
-                    const col = colorIdx < repeatColorsPalette.length
-                        ? repeatColorsPalette[colorIdx]
-                        : `hsl(${(colorIdx * 137.5) % 360}, 80%, 75%)`;
-                    repeatColorMap.set(dist, col);
-                    colorIdx++;
-                }
-            });
-
-            // 2. Build Column headers for count = 1 to k-1
-            for (let j = 1; j < currentK; j++) {
-                const th = document.createElement('th');
-                th.id = `col-header-${j}`;
-                th.innerHTML = `${j}<span class="cell-subtext">${j === 1 ? 'seg' : 'segs'}</span>`;
-                matrixHeaderRow.appendChild(th);
-            }
-
-            // 3. Build rows for each starting segment s_i (i from 0 to k-1)
-            for (let i = 0; i < currentK; i++) {
-                const tr = document.createElement('tr');
-
-                // Row header (first column)
-                const thRow = document.createElement('th');
-                thRow.id = `row-header-${i}`;
-                thRow.innerHTML = `s${i}<span class="cell-subtext">(${currentRuler[i]})</span>`;
-                tr.appendChild(thRow);
-
-                // Row cells (columns representing count = 1..k-1)
-                for (let j = 1; j < currentK; j++) {
-                    const td = document.createElement('td');
-                    td.id = `cell-${i}-${j}`;
-
-                    const dist = arcLength(i, j);
-                    const endIdx = (i + j - 1) % currentK;
-
-                    td.innerHTML = `${dist}<span class="cell-subtext">s${i}→s${endIdx}</span>`;
-
-                    // Apply unique/repeat styling
-                    const count = countMap.get(dist);
-                    if (count === 1) {
-                        td.classList.add('cell-unique');
-                    } else if (count > 1) {
-                        td.style.backgroundColor = repeatColorMap.get(dist);
-                        td.style.color = '#111111';
-                    }
-
-                    // Hover behavior
-                    td.addEventListener('mouseenter', () => {
-                        td.classList.add('cell-highlight');
-                        document.getElementById(`col-header-${j}`).classList.add('col-highlight');
-                        document.getElementById(`row-header-${i}`).classList.add('row-highlight');
-
-                        // Highlight SVG arc
-                        drawHighlightOverlay(i, j);
-
-                        // Highlight Grid Pill
-                        const pill = document.getElementById(`length-pill-${dist}`);
-                        if (pill) pill.classList.add('active-highlight');
-
-                        setTerminalMessage(`$ Distance from s${i} covering ${j} segment(s) is ${dist} units.`);
-                    });
-
-                    td.addEventListener('mouseleave', () => {
-                        clearTableHighlights();
-                        setTerminalMessage(IDLE_MESSAGE);
-                    });
-
-                    tr.appendChild(td);
-                }
-
-                matrixBody.appendChild(tr);
-            }
-        }
-
-        // Rulers one edit away (every edit in forEachEdit), each with the edits that reach it
-        function getUniqueNeighbors(ruler) {
-            const neighborsMap = new Map(); // canonical key -> { ruler, edits: [], mods: [] }
-            const ownKey = canonicalKey(ruler);
-            const allEdits = { add: true, split: true, subtract: true, merge: true, samesplit: true, samemerge: true };
-            forEachEdit(ruler, allEdits, (candidate, edit, i, a) => {
-                const key = canonicalKey(candidate);
-                if (key === ownKey) return;
-                if (!neighborsMap.has(key)) {
-                    neighborsMap.set(key, { ruler: canonicalForm(candidate), edits: [], mods: [] });
-                }
-                const entry = neighborsMap.get(key);
-                const text = describeEdit(ruler, edit, i, a);
-                if (!entry.edits.includes(edit)) entry.edits.push(edit);
-                if (!entry.mods.includes(text)) entry.mods.push(text);
-            });
-            return Array.from(neighborsMap.values());
-        }
-
-        // Draw one node box of the exploration graph; returns its group
-        function drawGraphNode(parent, x, y, text, width, height, rectClass, textClass) {
-            const parentG = svgElement("g", { transform: `translate(${x}, ${y})` });
-            const childG = svgElement("g", { class: "graph-node-group" });
-            childG.appendChild(svgElement("rect", {
-                x: -width / 2, y: -height / 2, width, height, rx: 4, class: rectClass
-            }));
-            const label = svgElement("text", { class: textClass });
-            label.textContent = text;
-            childG.appendChild(label);
-            parentG.appendChild(childG);
-            parent.appendChild(parentG);
-            return childG;
-        }
-
-        // Render the complete rulers one edit away, in columns by length: L-1, L (around the
-        // current ruler), and L+1. Minimal rulers come first in each column.
-        function renderExplorationGraph() {
-            const svg = document.getElementById('exploration-svg');
-            const svgNodes = document.getElementById('graph-nodes');
-            const svgLinks = document.getElementById('graph-links');
-            svgNodes.innerHTML = '';
-            svgLinks.innerHTML = '';
-
-            const MAX_PER_COLUMN = graphShowAll ? Infinity : 24;
-            const ROW_HEIGHT = 32;
-            const CHAR_WIDTH = 7.2;
-            const COLUMN_GAP = 90;
-            const TOP = 44;
-
-            const neighbors = getUniqueNeighbors(currentRuler)
-                .filter(nb => isComplete(nb.ruler))
-                .map(nb => {
-                    const L = nb.ruler.reduce((sum, v) => sum + v, 0);
-                    const k = nb.ruler.length;
-                    return { ...nb, L, k, minimal: minimality(L, k, true) === "Yes", text: `[${nb.ruler.join(',')}] L=${L}` };
-                })
-                .filter(nb => !graphMinimalOnly.checked || nb.minimal)
-                .sort((a, b) => (b.minimal - a.minimal) || (a.k - b.k) || compareSequences(a.ruler, b.ruler));
-
-            const centerText = `[${currentRuler.join(',')}] L=${currentL}`;
-            const columns = [-1, 0, 1].map(delta => {
-                const all = neighbors.filter(nb => nb.L - currentL === delta);
-                const shown = all.slice(0, MAX_PER_COLUMN);
-                const texts = shown.map(nb => nb.text).concat(delta === 0 ? [centerText] : []);
-                return {
-                    delta, shown, hidden: all.length - shown.length,
-                    width: Math.max(130, ...texts.map(text => text.length * CHAR_WIDTH + 20))
-                };
-            });
-
-            // The middle column holds the current ruler with its neighbors split above and below
-            const middle = columns[1];
-            const above = Math.ceil(middle.shown.length / 2);
-            const rowsOf = column => column.shown.length + (column.hidden ? 1 : 0);
-            const rows = Math.max(rowsOf(columns[0]), rowsOf(columns[2]), rowsOf(middle) + 1, 3);
-            const width = columns.reduce((sum, column) => sum + column.width, 0) + COLUMN_GAP * 2 + 40;
-            const height = TOP + rows * ROW_HEIGHT + 20;
-            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-            svg.setAttribute('width', width);
-            svg.setAttribute('height', height);
-
-            let x = 20;
-            for (const column of columns) {
-                column.x = x + column.width / 2;
-                x += column.width + COLUMN_GAP;
-            }
-            // Rows from the top at which each column starts, so that columns are centered vertically
-            const offsetOf = column => (rows - rowsOf(column) - (column.delta === 0 ? 1 : 0)) / 2;
-            const rowY = (column, row) => TOP + (offsetOf(column) + row) * ROW_HEIGHT + ROW_HEIGHT / 2;
-            const Cx = middle.x;
-            const Cy = rowY(middle, above);
-
-            for (const column of columns) {
-                const title = svgElement("text", { x: column.x, y: 22, class: "graph-column-title" });
-                const count = column.shown.length + column.hidden;
-                title.textContent = `L = ${currentL + column.delta} (${count} neighbor${count === 1 ? '' : 's'})`;
-                svgNodes.appendChild(title);
-
-                column.shown.forEach((nb, index) => {
-                    let row = index;
-                    if (column.delta === 0 && index >= above) row = index + 1; // skip the center row
-                    const ny = rowY(column, row);
-                    const nx = column.x;
-
-                    // Links curve out of the center node's sides to the L-1 and L+1 columns; links to
-                    // the middle column run along a spine left of it so they do not cross its nodes
-                    const nodeWidth = nb.text.length * CHAR_WIDTH + 16;
-                    const sx = Cx + (column.delta || -1) * (middle.width - 8) / 2;
-                    const ex = nx - (column.delta || 1) * nodeWidth / 2;
-                    const midX = (sx + ex) / 2;
-                    const spineX = Cx - middle.width / 2 - 12;
-                    const link = svgElement("path", {
-                        d: column.delta === 0
-                            ? `M ${sx} ${Cy} H ${spineX} V ${ny} H ${ex}`
-                            : `M ${sx} ${Cy} C ${midX} ${Cy}, ${midX} ${ny}, ${ex} ${ny}`,
-                        fill: "none",
-                        stroke: editColor(nb.edits[0]),
-                        class: "graph-link"
-                    });
-                    svgLinks.appendChild(link);
-
-                    const node = drawGraphNode(svgNodes, nx, ny, nb.text, nodeWidth, 26,
-                        `graph-node-rect ${nb.minimal ? 'complete-minimal' : 'complete-not-minimal'}`, "graph-node-text");
-
-                    node.addEventListener('mouseenter', () => {
-                        link.classList.add('highlighted');
-                        setTerminalMessage(`$ Neighbor: [${nb.ruler.join(', ')}] (L=${nb.L}, k=${nb.k}, Complete: Yes, Minimal: ${nb.minimal ? 'Yes' : 'No'}) via: ${nb.mods.join(' OR ')}`);
-                    });
-                    node.addEventListener('mouseleave', () => {
-                        link.classList.remove('highlighted');
-                        setTerminalMessage(IDLE_MESSAGE);
-                    });
-                    node.addEventListener('click', () => {
-                        rulerInput.value = nb.ruler.join(', ');
-                        analyzeCurrentRuler();
-                    });
-                });
-
-                if (column.hidden) {
-                    const more = svgElement("text", {
-                        x: column.x,
-                        y: rowY(column, column.shown.length + (column.delta === 0 ? 1 : 0)) + 4,
-                        class: "graph-more-text"
-                    });
-                    more.textContent = `+ ${column.hidden} more (show all)`;
-                    more.addEventListener('click', () => {
-                        graphShowAll = true;
-                        renderExplorationGraph();
-                    });
-                    svgNodes.appendChild(more);
-                }
-            }
-
-            // Draw center node on top
-            const centerNode = drawGraphNode(svgNodes, Cx, Cy, centerText, middle.width - 8, 32,
-                "graph-node-rect current", "graph-node-text current");
-            centerNode.addEventListener('mouseenter', () => {
-                setTerminalMessage(`$ CURRENT RULER: [${currentRuler.join(', ')}] (L=${currentL}, k=${currentK})`
-                    + (neighbors.length ? '' : ' has no complete neighbors one edit away.'));
-            });
-            centerNode.addEventListener('mouseleave', () => {
-                setTerminalMessage(IDLE_MESSAGE);
-            });
-        }
-
-        // Canonicalize current ruler input and trigger analyze
-        function canonicalizeInput() {
-            errorAlert.style.display = 'none';
-            try {
-                const parsed = parseRuler(rulerInput.value);
-                const canonical = canonicalForm(parsed);
-                rulerInput.value = canonical.join(', ');
-                analyzeCurrentRuler();
-                setTerminalMessage(`$ Ruler successfully canonicalized to [${canonical.join(', ')}].`);
-            } catch (err) {
-                showError(err.message);
-                setTerminalMessage(`$ ERROR: Failed to canonicalize. ${err.message}`);
-            }
-        }
-
-        // Generate ASCII table of the current ruler for plain text email
-        function generateASCIITable() {
-            const n = currentK;
-            if (n === 0) return '';
-
-            let result = '';
-            let headerRow = padString('Start \\ Count', 16);
-            for (let i = 1; i < n; i++) {
-                headerRow += padString(i.toString(), 9);
-            }
-            result += headerRow + '\n';
-            result += '-'.repeat(16 + (n - 1) * 9) + '\n';
-
-            for (let i = 0; i < n; i++) {
-                let rowStr = padString(`s${i} (${currentRuler[i]})`, 16);
-                for (let j = 1; j < n; j++) {
-                    rowStr += padString(arcLength(i, j).toString(), 9);
-                }
-                result += rowStr + '\n';
-            }
-
-            return result;
-        }
-
-        function padString(str, len) {
-            if (str.length >= len) return str;
-            return str + ' '.repeat(len - str.length);
-        }
-
-        // Draft pre-populated email to Mitchell Haugen (opens in a new tab)
-        function shareRulerByEmail() {
-            const complete = checkCompleteness();
-            const minimalityText = minimality(currentL, currentK, complete);
-
-            const subject = `Sparse Circular Ruler Log: [${currentRuler.join(',')}] (L=${currentL}, k=${currentK})`;
-
-            let body = `Hi Mitchell,\n\n`;
-            body += `Here is a circular sparse ruler analysis from the web visualizer:\n\n`;
-            body += `------------------------------------------------------------\n`;
-            body += `RULER SEGMENTS:   [${currentRuler.join(', ')}]\n`;
-            body += `TOTAL LENGTH (L): ${currentL}\n`;
-            body += `SEGMENTS COUNT(k):${currentK}\n`;
-            body += `IS COMPLETE:      ${complete ? 'Yes' : 'No'}\n`;
-            body += `IS MINIMAL:       ${minimalityText}\n`;
-            body += `------------------------------------------------------------\n\n`;
-
-            body += `SEGMENT DISTANCE TRANSITION MATRIX:\n`;
-            body += generateASCIITable();
-            body += `\n`;
-            body += `Shared from the Sparse Circular Ruler Visualizer.\n`;
-
-            const mailtoUrl = `mailto:rulers@mitchellhaugen.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-            window.open(mailtoUrl, '_blank');
-        }
-
-        // Copy a link that opens this page on the current ruler
-        function copyRulerLink() {
-            const url = location.href;
-            navigator.clipboard.writeText(url)
-                .then(() => setTerminalMessage(`$ Copied link: ${url}`))
-                .catch(() => setTerminalMessage(`$ Could not copy automatically. Link: ${url}`));
-        }
-
-        // Fetch version from Cargo.toml when served over HTTP from the repository
-        // (this page is tools/visualizers/index.html)
-        async function loadVersion() {
-            for (const path of ['../../Cargo.toml', '/Cargo.toml']) {
-                try {
-                    const res = await fetch(path);
-                    if (res.ok && parseCargoToml(await res.text())) return;
-                } catch {
-                    // Try the next path; keep the default version if none works
-                }
-            }
-        }
-
-        function parseCargoToml(text) {
-            const packageSection = text.split(/\[\w+\]/).find(s => s.includes('name =') || s.includes('version ='));
-            const match = packageSection?.match(/version\s*=\s*"([^"]+)"/);
-            if (!match) return false;
-            document.getElementById('tool-version').textContent = `v${match[1]}`;
-            return true;
-        }
-
-        // Load the ruler named in the URL hash, such as index.html#1,2,3
-        function loadRulerFromHash() {
-            const hash = decodeURIComponent(location.hash.slice(1));
-            if (!/\d/.test(hash)) return false;
-            rulerInput.value = hash.split(',').join(', ');
-            return true;
-        }
-
-        // Attach event listeners
-        btnAnalyze.addEventListener('click', analyzeCurrentRuler);
-        btnCanonicalize.addEventListener('click', canonicalizeInput);
-        btnShare.addEventListener('click', shareRulerByEmail);
-        btnCopyLink.addEventListener('click', copyRulerLink);
-        graphMinimalOnly.addEventListener('change', renderExplorationGraph);
-
-        rulerInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                analyzeCurrentRuler();
-            }
-        });
-
-        window.addEventListener('hashchange', () => {
-            if (loadRulerFromHash()) analyzeCurrentRuler();
-        });
-
-        // Initial setup on load
-        window.addEventListener('load', () => {
-            loadPresets();
-            loadVersion();
-            loadRulerFromHash();
-            analyzeCurrentRuler();
-        });
-    </script>
+    <script src="analyzer.js"></script>
 </body>
 
 </html>

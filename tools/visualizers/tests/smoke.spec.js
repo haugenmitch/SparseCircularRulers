@@ -64,7 +64,7 @@ test('solution graph focuses a ruler from the URL, outside the initial lengths',
         const pixels = context.getImageData(0, 0, image.width, image.height).data;
         let count = 0;
         for (let i = 0; i < pixels.length; i += 4) {
-            if (Math.abs(pixels[i] - 26) + Math.abs(pixels[i + 1] - 26) + Math.abs(pixels[i + 2] - 26) > 30) count++;
+            if (Math.abs(pixels[i] - 51) + Math.abs(pixels[i + 1] - 51) + Math.abs(pixels[i + 2] - 51) > 30) count++;
         }
         return count / (pixels.length / 4);
     }, shot);
@@ -102,4 +102,24 @@ test('solution graph keys step the lengths and toggle spin', async ({ page: p })
     expect(await shot()).not.toBe(before);
     await p.keyboard.press('r');
     await expect(p.locator('#spin')).not.toBeChecked();
+});
+
+test('solution graph rebuilds on input changes and collapses the inspector', async ({ page: p }) => {
+    await p.goto(page('solution_graph.html'));
+    await expect(p.locator('#status')).toContainText('Graph ready: lengths 1..25', { timeout: 60000 });
+    // No build button: changing an input rebuilds on its own
+    await p.fill('#max-length', '20');
+    await p.locator('#max-length').press('Tab');
+    await expect(p.locator('#status')).toContainText('Graph ready: lengths 1..20', { timeout: 60000 });
+    await p.uncheck('#show-permutation');
+    await expect(p.locator('#stat-permutation')).toHaveText('0', { timeout: 60000 });
+
+    // The inspector collapses, and stays collapsed after a reload
+    await p.click('.inspector-toggle');
+    await expect(p.locator('#inspector-body')).toBeHidden();
+    await expect(p.locator('.inspector-toggle')).toHaveText('[+] inspector');
+    await p.reload();
+    await expect(p.locator('#inspector-body')).toBeHidden();
+    await p.click('.inspector-toggle');
+    await expect(p.locator('#inspector-body')).toBeVisible();
 });
