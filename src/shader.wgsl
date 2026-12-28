@@ -86,6 +86,27 @@ fn hbits_missing(half: HBits, c: HBits) -> u32 {
     return n;
 }
 
+// Intersection.
+fn hbits_and(a: HBits, b: HBits) -> HBits {
+    var r: HBits;
+    for (var i = 0u; i < HWORDS; i++) { r[i] = a[i] & b[i]; }
+    return r;
+}
+
+// Bits of a not in b.
+fn hbits_and_not(a: HBits, b: HBits) -> HBits {
+    var r: HBits;
+    for (var i = 0u; i < HWORDS; i++) { r[i] = a[i] & ~b[i]; }
+    return r;
+}
+
+// Number of set bits.
+fn hbits_count(a: HBits) -> u32 {
+    var n = 0u;
+    for (var i = 0u; i < HWORDS; i++) { n += countOneBits(a[i]); }
+    return n;
+}
+
 // Union.
 fn bits_or(a: Bits, b: Bits) -> Bits {
     var r: Bits;
@@ -228,6 +249,45 @@ fn limit(j: u32, pos2: u32) -> u32 {
     return select(0u, a - b, a >= b);
 }
 
+// Whether mark k is chosen with the look-ahead bound: when 1 to 3 marks follow it, where
+// nearly all of the bound's pruning happens.
+fn uses_lookahead(k: u32) -> bool {
+    let n = params.num_segments;
+    return k >= 3u && k + 4u >= n && k + 2u <= n;
+}
+
+// Positions lo..=hi for mark k that pass the look-ahead bound, as `Search::lookahead`
+// (search.rs): with r marks after it (1 to 3), the distances still missing after a mark at p
+// must be at most the r largest gains of the positions after p plus r + r(r - 1) / 2.
+fn lookahead(marks: Bits, rev: Bits, c: HBits, k: u32, lo: u32, hi: u32, pos2: u32) -> Bits {
+    let l = params.length;
+    let r = params.num_segments - k - 1u;
+    let pairs = r + (r * (r - 1u)) / 2u;
+    let missing = hbits_and_not(narrow(bits_range(1u, l / 2u)), c);
+    let total = hbits_count(missing);
+    // No later mark lies after L - s_1.
+    let q_max = l - (pos2 - 1u);
+    var up = bits_shr(rev, l - 1u - q_max);
+    var down = bits_shl(marks, l - q_max);
+    // The three largest gains after q.
+    var t0 = 0u;
+    var t1 = 0u;
+    var t2 = 0u;
+    var allow = Bits();
+    var q = q_max;
+    loop {
+        if (q < lo) { break; }
+        let g = hbits_count(hbits_and(missing, narrow(bits_or(up, down))));
+        let best = t0 + select(0u, t1, r >= 2u) + select(0u, t2, r == 3u);
+        if (q <= hi && total - g <= best + pairs) { allow = bits_toggle(allow, q); }
+        if (g > t0) { t2 = t1; t1 = t0; t0 = g; } else if (g > t1) { t2 = t1; t1 = g; } else if (g > t2) { t2 = g; }
+        up = bits_shr1(up);
+        down = bits_shl1(down);
+        q -= 1u;
+    }
+    return allow;
+}
+
 // Reserves `count` result entries, all or none, and returns the first, or RESUME if they do
 // not fit. A failed reservation is taken back; meanwhile every other one fails too, so the
 // entries handed out stay contiguous.
@@ -276,6 +336,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         np = state[base + STATE_NEXT + k];
     }
 
+    // Positions allowed by the look-ahead bound for the marks with 3, 2, and 1 marks after them.
+    var allow3: Bits;
+    var allow2: Bits;
+    var allow1: Bits;
     // Rebuild the marks and the covered distances at each depth from the marks.
     var cov: Bits;
     for (var i = 0u; i < k; i++) {
@@ -283,7 +347,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (i > 0u) { cov = bits_or(cov, new_distances(marks, rev, p)); }
         marks = bits_toggle(marks, p);
         rev = bits_toggle(rev, l - 1u - p);
-        if (i + 1u >= d) { covs[i + 1u] = narrow(cov); }
+        let j = i + 1u;
+        if (j >= d) {
+            covs[j] = narrow(cov);
+            if (uses_lookahead(j)) {
+                let a = lookahead(marks, rev, covs[j], j, lowest(&pos, j), limit(j, pos[2]), pos[2]);
+                if (j + 4u == n) { allow3 = a; } else if (j + 3u == n) { allow2 = a; } else { allow1 = a; }
+            }
+        }
     }
 
     var nodes = 0u;
@@ -365,6 +436,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             var p = max(np, lowest(&pos, k));
             let one = pos[k - 1u] + 1u;
             let skip_one = k >= 3u && pos[k - 1u] - pos[k - 2u] < pos[2] - 1u;
+            // Where the look-ahead bound applies, jump to the next allowed position (the bound
+            // implies the counting bound, so the loop below descends there).
+            if (uses_lookahead(k)) {
+                var allow = allow1;
+                if (k + 4u == n) { allow = allow3; }
+                if (k + 3u == n) { allow = allow2; }
+                if (skip_one) { allow = bits_and_not(allow, bits_toggle(Bits(), one)); }
+                let next = bits_lowest(bits_and(allow, bits_range(p, lim)));
+                p = select(lim + 1u, next, next != 0xFFFFFFFFu);
+            }
             var up: Bits;
             var down: Bits;
             if (p <= lim) {
@@ -382,6 +463,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     marks = bits_toggle(marks, p);
                     rev = bits_toggle(rev, l - 1u - p);
                     covs[k1] = nc;
+                    if (uses_lookahead(k1)) {
+                        let a = lookahead(marks, rev, nc, k1, lowest(&pos, k1), limit(k1, pos[2]), pos[2]);
+                        if (k1 + 4u == n) { allow3 = a; } else if (k1 + 3u == n) { allow2 = a; } else { allow1 = a; }
+                    }
                     k = k1;
                     np = p + 1u;
                     descended = true;

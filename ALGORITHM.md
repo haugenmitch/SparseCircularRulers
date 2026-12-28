@@ -88,7 +88,29 @@ The last mark must measure the smallest missing distance $c$, so it lies at $m +
 
 Intersecting this with the same set for the second smallest missing distance leaves a few candidates out of up to $L$, which are checked in full. This replaces the innermost loop, where most nodes are.
 
-### Pruning 3: range limits
+### Pruning 3: look-ahead bound
+
+The counting bound assumes that every later mark measures a new distance with every placed mark. Deep in the tree most of those distances are already measured, so the bound is loose.
+
+Take a node with $k$ marks and a child that adds a mark at $p$, leaving $r$ marks after it. A later mark at $q$ measures at most
+
+$$g(q) = |\text{missing} \cap D(q)|$$
+
+missing distances with the $k$ placed marks, where $D(q)$ is what it measures (the two shifts above). It measures at most one more with $p$, and the later marks measure at most $r(r-1)/2$ among themselves. So the child is dropped when
+
+$$\text{missing after } p > \big(\text{sum of the } r \text{ largest } g(q),\ q > p\big) + r + \frac{r(r-1)}{2}.$$
+
+Since $g(q) \le k$, this is never weaker than the counting bound for the child, $r(k+1) + r(r-1)/2$. `Search::lookahead` computes every $g(q)$ up to $L - s_1$, the furthest a later mark can be, in one downward pass that keeps the $r$ largest. The pass costs about as much as the loop over the children.
+
+Nearly all of its pruning comes when 1 to 3 marks follow $p$. At length 130 with 13 segments, the CPU visits 60 times fewer nodes with two marks left and reaches the last mark 2,400 times less often.
+
+| Search | Time without → with |
+| --- | --- |
+| Length 130, 13 segments, GPU, whole length | 682 s → 110 s |
+| Length 140, 14 segments, GPU, every 256th prefix | 155 s → 24 s |
+| Length 130, 13 segments, CPU (16 threads), every 1,024th prefix | 9.5 s → 1.3 s |
+
+### Pruning 4: range limits
 
 `Search::limit` bounds each mark from above using $s_1 \le s_{n-1}$ (section 4) and room for later marks:
 
@@ -130,6 +152,7 @@ The same search runs in a compute shader (wgpu). Each GPU thread searches one pr
 
 - **Explicit stack:** WGSL has no recursion, so the shader keeps the marks `pos` and the covered distances per depth `covs`. Backtracking toggles a mark's bits off.
 - **Same pruning:** counting bound, two-shift update, last-mark candidates, and range limits.
+- **Look-ahead bound near the leaves:** at the three depths where 1 to 3 marks follow the next one, a thread computes the allowed positions when it enters a node, keeps them in a bitset per depth, and jumps between them instead of trying each position. Higher in the tree the bound prunes almost nothing.
 - **Only the first step of the symmetry rules:** after a later segment of 1, the next is at least $s_1$; a new 1 must follow a segment of at least $s_1$. These need no per-depth state. The full rules cost more GPU time than they saved, so they prune the prefixes on the CPU instead, and the CPU filters GPU rulers with `is_canonical`.
 - **Registers, not memory:** the bitset widths (`WORDS`, `HWORDS`) and the segment count (`MARKS`) are substituted into the source per pipeline. Words are indexed only by constants (a runtime index becomes a chain of `select`s), and per-depth arrays hold only `MARKS` entries, so everything stays in registers.
 - **Last mark together:** threads in a subgroup run in lockstep and the last-mark step is costly, so a thread there waits (with subgroup ballots) until 1/8 of its subgroup's searching threads are there too.

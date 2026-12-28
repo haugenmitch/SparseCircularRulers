@@ -389,6 +389,46 @@ impl<const W: usize, const H: usize> Search<W, H> {
         true
     }
 
+    /// Positions `lo..=hi` for mark `k` (`k >= 3`, before the last mark) that pass the
+    /// look-ahead bound. Each later mark `q` measures at most `gain(q)` missing distances with
+    /// the marks placed so far, plus one with a mark at `p` and one with each other later
+    /// mark. So with `r` marks after `p`, the distances still missing after a mark at `p`
+    /// must be at most the `r` largest gains after `p` plus `r + r(r - 1) / 2`.
+    fn lookahead(&self, node: &Node<W, H>, lo: usize, hi: usize) -> Bits<W> {
+        let l = self.length;
+        let missing = self.half.and_not(node.cov);
+        let total = missing.count() as usize;
+        let r = self.n - node.k - 1;
+        let pairs = r + r * (r - 1) / 2;
+        // No later mark lies after L - s_1 (`limit`).
+        let last = l - (node.pos[2] as usize - 1);
+        // The distances a mark at q measures (`new_distances`), from q = last down.
+        let mut up = node.rev.shr(l - 1 - last);
+        let mut down = node.marks.shl(l - last);
+        // The r largest gains after q, largest first, and their sum.
+        let mut top = [0; MAX_MARKS];
+        let mut best = 0;
+        let mut allowed = Bits::default();
+        for q in (lo..=last).rev() {
+            let gain = missing.and(up.or(down).low()).count() as usize;
+            if q <= hi && total - gain <= best + pairs {
+                allowed.set(q);
+            }
+            if gain > top[r - 1] {
+                best += gain - top[r - 1];
+                let mut i = r - 1;
+                while i > 0 && top[i - 1] < gain {
+                    top[i] = top[i - 1];
+                    i -= 1;
+                }
+                top[i] = gain;
+            }
+            up = up.shr(1);
+            down = down.shl(1);
+        }
+        allowed
+    }
+
     /// Largest position allowed for mark `j`, from `s_1 <= s_{n-1}` and room for the marks after it.
     fn limit(&self, node: &Node<W, H>, j: usize) -> usize {
         let (l, n) = (self.length, self.n);
@@ -609,6 +649,13 @@ impl<'a, const W: usize, const H: usize> Dfs<'a, W, H> {
             return;
         }
 
+        // Children that pass the look-ahead bound (from the third mark on).
+        let allowed = if k >= 3 {
+            s.lookahead(node, lo, hi)
+        } else {
+            Bits::range(lo, hi)
+        };
+
         // Moving the new mark from p to p + 1 lengthens each distance p - m by one and
         // shortens each L - (p - m) by one, so the two halves of new_distances shift by one bit.
         let mut up = node.rev.shr(s.length - 1 - lo);
@@ -618,7 +665,9 @@ impl<'a, const W: usize, const H: usize> Dfs<'a, W, H> {
             if self.interrupted {
                 return;
             }
-            if let Some(child) = s.child_with(node, p, up.or(down)) {
+            if allowed.get(p)
+                && let Some(child) = s.child_with(node, p, up.or(down))
+            {
                 self.run(&child);
                 if self.interrupted {
                     return;
