@@ -86,16 +86,16 @@ def apply_style() -> None:
         plt.rcParams.update(MCH_STYLE)
 
 
-def heat_cmap(name: str = "magma") -> ListedColormap:
-    """Colormap whose masked (zero) cells show the axes background."""
-    cmap = plt.get_cmap(name).copy()
+def heat_cmap() -> ListedColormap:
+    """The mch colormap, with masked (zero) cells showing the axes background."""
+    cmap = MCH_CMAP.copy()
     cmap.set_bad(alpha=0)
     return cmap
 
 
 def k_color(k: int):
     """Distinct, ordered colour per segment count (visible on the grey background)."""
-    return plt.get_cmap("rainbow")(0.05 + 0.95 * min(k - 1, 14) / 14)
+    return MCH_CMAP(min(k - 1, 14) / 14)
 
 
 def stacked(heights, figsize):
@@ -454,7 +454,7 @@ def fig_segment_frequency_heatmap():
         grid[: len(h), j] = h / S.stats[L].n
     grid = np.ma.masked_less_equal(grid, 0)
     fig, ax = plt.subplots(figsize=(14, 8))
-    im = ax.imshow(grid, origin="lower", aspect="auto", cmap=heat_cmap("viridis"),
+    im = ax.imshow(grid, origin="lower", aspect="auto", cmap=heat_cmap(),
                    norm=LogNorm(vmin=1e-4, vmax=grid.max()),
                    extent=(Ls[0] - 0.5, Ls[-1] + 0.5, -0.5, vmax + 0.5), interpolation="nearest")
     ax.plot(Ls, [L / S.k[L] for L in Ls], color=RED, lw=1.2, label="mean segment L/k")
@@ -480,7 +480,7 @@ def fig_segment_structure():
     fig, (ax, ax2), (cax, cax2) = stacked([3, 2], (12, 9))
     top = int(np.nonzero(grid.sum(axis=1))[0].max())
     im = ax.imshow(np.ma.masked_less_equal(grid[: top + 1], 0), origin="lower", aspect="auto",
-                   cmap=heat_cmap("magma"), norm=LogNorm(vmin=1e-5, vmax=1),
+                   cmap=heat_cmap(), norm=LogNorm(vmin=1e-5, vmax=1),
                    extent=(Ls[0] - 0.5, Ls[-1] + 0.5, -0.5, top + 0.5), interpolation="nearest")
     fig.colorbar(im, cax=cax).set_label("fraction of solutions")
     ax.set_ylabel("unit segments per solution")
@@ -514,7 +514,7 @@ def fig_adjacency_by_length():
         m = adjacency_matrix(L).astype(float)
         frac = np.ma.masked_less_equal(m / m.sum(), 0)
         n = m.shape[0]
-        ax.imshow(frac, origin="lower", cmap=heat_cmap("magma"),
+        ax.imshow(frac, origin="lower", cmap=heat_cmap(),
                   norm=LogNorm(vmin=max(frac.min(), 1e-6), vmax=frac.max()),
                   extent=(0.5, n + 0.5, 0.5, n + 0.5), interpolation="nearest")
         ax.plot([0.5, L / 2 - 0.5], [L / 2 - 0.5, 0.5], color=TEAL, lw=0.8, ls="--")
@@ -542,14 +542,14 @@ def fig_adjacency_focus(L: int):
     n = m.shape[0]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(15, 6.8))
     frac = np.ma.masked_less_equal(m / m.sum(), 0)
-    im = a1.imshow(frac, origin="lower", cmap=heat_cmap("magma"),
+    im = a1.imshow(frac, origin="lower", cmap=heat_cmap(),
                    norm=LogNorm(vmin=frac.min(), vmax=frac.max()),
                    extent=(0.5, n + 0.5, 0.5, n + 0.5), interpolation="nearest")
     fig.colorbar(im, ax=a1, pad=0.01).set_label("share of all neighbour pairs")
     a1.set_title("Neighbour pairs")
     rows = m.sum(axis=1, keepdims=True)
     cond = np.ma.masked_less_equal(np.divide(m, rows, out=np.zeros_like(m), where=rows > 0), 0)
-    im2 = a2.imshow(cond, origin="lower", cmap=heat_cmap("viridis"), vmin=0, vmax=cond.max(),
+    im2 = a2.imshow(cond, origin="lower", cmap=heat_cmap(), vmin=0, vmax=cond.max(),
                     extent=(0.5, n + 0.5, 0.5, n + 0.5), interpolation="nearest")
     fig.colorbar(im2, ax=a2, pad=0.01).set_label("P(neighbour | segment)")
     a2.set_title("Neighbours of each segment value")
@@ -769,7 +769,7 @@ def fig_involvement_focus(L: int):
     vmax = int(vals.max())
     H, xe, ye = np.histogram2d(vals, invf, bins=[np.arange(0.5, vmax + 1.5), np.arange(-0.5, half + 1.5)])
     im = a_all.imshow(np.ma.masked_equal(H.T, 0), origin="lower", aspect="auto",
-                      cmap=heat_cmap("magma"), norm=LogNorm(),
+                      cmap=heat_cmap(), norm=LogNorm(),
                       extent=(xe[0], xe[-1], ye[0], ye[-1]), interpolation="nearest")
     means = np.bincount(vals, weights=invf, minlength=vmax + 1) / np.maximum(np.bincount(vals, minlength=vmax + 1), 1)
     present = np.bincount(vals, minlength=vmax + 1) > 0
@@ -840,7 +840,7 @@ def fig_boundary_focus(L: int):
         ax.plot(ts, np.ones_like(ts), color=FG, lw=2)
         if ruler[i] / L > 0.025:
             ax.text((t0 + t1) / 2, 1.14, str(int(ruler[i])), ha="center", va="center", fontsize=9)
-    cmap = plt.get_cmap("plasma")
+    cmap = MCH_CMAP
     norm = plt.Normalize(forced.min(), max(forced.max(), forced.min() + 1))
     ax.scatter(theta, np.ones(k), s=150, c=forced, cmap=cmap, norm=norm, zorder=3, edgecolors=FG)
     last = -1.0
@@ -931,7 +931,7 @@ def fig_distance_redundancy():
         grid[:half, j] = extra
     fig, (ax, ax2), (cax, cax2) = stacked([3, 1.2], (14, 10))
     masked = np.ma.masked_invalid(np.where(grid > 0, grid, np.nan))
-    im = ax.imshow(masked, origin="lower", aspect="auto", cmap=heat_cmap("inferno"),
+    im = ax.imshow(masked, origin="lower", aspect="auto", cmap=heat_cmap(),
                    norm=LogNorm(vmin=1e-3, vmax=np.nanmax(grid)),
                    extent=(Ls[0] - 0.5, Ls[-1] + 0.5, 0.5, dmax + 0.5), interpolation="nearest")
     fig.colorbar(im, cax=cax).set_label("mean extra arc pairs measuring d")
@@ -958,7 +958,7 @@ def fig_polar_rulers():
     ax = fig.add_subplot(111, projection="polar")
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
-    cmap = plt.get_cmap("viridis")
+    cmap = MCH_CMAP
     norm = plt.Normalize(0, 3)
     for L in S.lengths:
         ruler = example_ruler(L)

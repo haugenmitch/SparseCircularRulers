@@ -23,7 +23,7 @@ python visualizations/compare_timing.py results/v0.9.3_cpu_1_to_85.json results/
 | `--max-rulers N` | Sample at most N rulers per length for arc-usage statistics. |
 | `--jobs N`, `--dpi N` | Worker processes (default: half the CPUs), resolution (default 150). |
 
-The style is `~/repos/StyleGuide/mch.mplstyle` when present (or `$MCH_STYLE`), else the same values built in.
+The style is `~/repos/StyleGuide/mch.mplstyle` when present (or `$MCH_STYLE`), else the same values built in. Heatmaps, segment counts, and other ordered data use the StyleGuide's `mch` colormap (blue, purple, red, orange, yellow).
 
 ## How it stays fast
 
