@@ -8,6 +8,7 @@ GEMINI.md
 examples/
 *.json
 *.png
+!visualizations/version_speed.png
 
 # parsed-results cache written by visualizations/ruler_data.py
 visualizations/.cache/

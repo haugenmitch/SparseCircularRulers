@@ -11,6 +11,8 @@ python visualizations/compare_timing.py results/v0.9.3_cpu_1_to_85.json results/
     --out visualizations/plots/timing_comparison.png
 ```
 
+`version_speed.py` draws the README's speed-by-version chart and prints its tables from `version_speed.csv`. To add a build, run it from length 1 for 10 minutes (`-a 1 -s run.json`, then Ctrl-C), add its per-length `total_clock_time`s to the CSV, and add the build to `BUILDS`.
+
 | `generate_plots.py` option | Effect |
 | --- | --- |
 | `--only GROUP …` | Only some groups: `overview adjacency relations involvement boundaries redundancy performance`. Unneeded analyses are skipped. |
