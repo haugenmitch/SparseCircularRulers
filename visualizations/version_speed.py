@@ -26,7 +26,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from generate_plots import apply_style  # noqa: E402
+from generate_plots import apply_style, MCH_CMAP  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -157,11 +157,10 @@ def chart(runs, out):
     for ax, mode, title in zip(axes, ["cpu", "gpu"], ["CPU (16 threads from 0.9.0)", "GPU"]):
         builds = [b for b in BUILDS if mode in b[3].split() and (b[1], mode) in runs]
         ext = extend(runs, mode)
-        cmap = plt.get_cmap("plasma")
         for b, _ in BUDGETS:
             ax.axhline(b, color="#b0b0b0", lw=1, ls=":", zorder=1)
         for i, (label, commit, _, _) in enumerate(builds):
-            color = cmap(0.05 + 0.88 * i / max(1, len(builds) - 1))
+            color = MCH_CMAP(i / max(1, len(builds) - 1))
             L, cum = cumulative(runs[(commit, mode)])
             ax.plot(L, cum, color=color, lw=1.8, label=label)
             times = ext[commit]

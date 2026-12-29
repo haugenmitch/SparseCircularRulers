@@ -27,7 +27,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import LogNorm, ListedColormap  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, LogNorm, ListedColormap  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,6 +61,11 @@ MCH_STYLE = {
     "legend.framealpha": 0.8, "savefig.facecolor": BG, "savefig.edgecolor": BG,
     "savefig.bbox": "tight",
 }
+
+# Same stops as the mch colormap in ~/repos/StyleGuide/plotting/mch_colormap.py.
+MCH_CMAP = LinearSegmentedColormap.from_list("mch", [
+    "#3e7bb5", "#867dc6", "#b97dcb", "#d882b0", "#f38894",
+    "#fe987d", "#ffad65", "#fcc665", "#f0e68c"])
 
 
 def apply_style() -> None:
