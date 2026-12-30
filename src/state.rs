@@ -36,7 +36,15 @@ pub struct Solution {
     pub completed: bool,
     pub lower_bound_num_segments: u8,
     pub num_segments: u8,
+    /// Every canonical ruler once the length is finished; until then, the rulers found so
+    /// far, which are only orbit representatives.
     pub rulers: Vec<Vec<u8>>,
+    /// Orbits under multiplying the marks by a unit (ALGORITHM.md, section 5), once the
+    /// length is finished: their number, and each one's smallest canonical ruler.
+    #[serde(default)]
+    pub num_orbits: u64,
+    #[serde(default)]
+    pub orbits: Vec<Vec<u8>>,
     /// Segments of the first prefix not fully searched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_ruler: Option<Vec<u8>>,
@@ -66,6 +74,8 @@ impl Solution {
             lower_bound_num_segments,
             num_segments,
             rulers: vec![],
+            num_orbits: 0,
+            orbits: vec![],
             checkpoint_ruler: None,
             checkpoint_finished: None,
             rulers_found: 0,

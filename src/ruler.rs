@@ -41,9 +41,9 @@ pub fn canonical(ruler: &[u8]) -> Vec<u8> {
     best.to_vec()
 }
 
-/// Whether `ruler` (canonical segments) is the one ruler the search keeps from its multiplier
-/// orbit: no progression of marks with a step that is a unit of `Z_L` has more terms than
-/// its leading run of 1s has marks (ALGORITHM.md, section 9).
+/// Whether `ruler` (canonical segments) is one of the rulers the search keeps from its
+/// multiplier orbit (at least one per orbit): no progression of marks with a step that is a
+/// unit of `Z_L` has more terms than its leading run of 1s has marks (ALGORITHM.md, section 5).
 pub fn is_orbit_representative(ruler: &[u8]) -> bool {
     let l: usize = ruler.iter().map(|&s| s as usize).sum();
     let run = ruler.iter().take_while(|&&s| s == 1).count();
@@ -76,32 +76,40 @@ pub fn is_orbit_representative(ruler: &[u8]) -> bool {
 }
 
 /// Every canonical ruler of `length` obtained by multiplying the marks of one of `rulers` by
-/// a unit `u` of `Z_L` (`gcd(u, L) = 1`), sorted and without duplicates. Multiplying keeps a
-/// ruler complete (ALGORITHM.md, section 9), so this turns the one ruler per orbit that the
-/// search keeps into all of them.
-pub fn expand_by_multipliers(rulers: &[Vec<u8>], length: u8) -> Vec<Vec<u8>> {
+/// a unit `u` of `Z_L` (`gcd(u, L) = 1`), and the smallest ruler of each orbit, both sorted
+/// and without duplicates. Multiplying keeps a ruler complete (ALGORITHM.md, section 5), so
+/// this turns the few rulers per orbit that the search keeps into all of them.
+pub fn expand_by_multipliers(rulers: &[Vec<u8>], length: u8) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let l = length as usize;
     // -u gives the reflection of u's ruler, so units up to L / 2 suffice.
     let units: Vec<usize> = (1..=l / 2).filter(|&u| gcd(u, l) == 1).collect();
-    let mut out = std::collections::HashSet::new();
+    let mut all = std::collections::HashSet::new();
+    let mut orbits = Vec::new();
     for ruler in rulers {
+        // The images of a ruler are its whole orbit, so one already seen adds nothing.
+        if all.contains(ruler) {
+            continue;
+        }
         let mut marks = vec![0usize];
         for &s in &ruler[..ruler.len() - 1] {
             marks.push(marks.last().unwrap() + s as usize);
         }
-        out.insert(ruler.clone());
+        let mut orbit = vec![ruler.clone()];
         for &u in &units {
             let mut image: Vec<usize> = marks.iter().map(|&m| m * u % l).collect();
             image.sort_unstable();
             let segments: Vec<u8> = (0..image.len())
                 .map(|i| (image.get(i + 1).map_or(l + image[0], |&next| next) - image[i]) as u8)
                 .collect();
-            out.insert(canonical(&segments));
+            orbit.push(canonical(&segments));
         }
+        orbits.push(orbit.iter().min().unwrap().clone());
+        all.extend(orbit);
     }
-    let mut out: Vec<Vec<u8>> = out.into_iter().collect();
-    out.sort();
-    out
+    let mut all: Vec<Vec<u8>> = all.into_iter().collect();
+    all.sort();
+    orbits.sort();
+    (all, orbits)
 }
 
 /// Greatest common divisor.
@@ -272,17 +280,25 @@ mod tests {
     fn keeps_one_ruler_per_orbit() {
         assert!(!is_orbit_representative(&[1, 2, 2, 4]));
         assert!(is_orbit_representative(&[1, 1, 2, 5]));
-        assert!(expand_by_multipliers(&[vec![1, 1, 2, 5]], 9).contains(&vec![1, 2, 2, 4]));
+        assert!(
+            expand_by_multipliers(&[vec![1, 1, 2, 5]], 9)
+                .0
+                .contains(&vec![1, 2, 2, 4])
+        );
     }
 
     /// Length 13 has two rulers, and multiplying the marks of [1, 2, 6, 4] ({0, 1, 3, 9})
-    /// by 2 gives {0, 2, 5, 6}, the other one.
+    /// by 2 gives {0, 2, 5, 6}, the other one. They are one orbit, named by its smallest
+    /// ruler whichever one it is generated from.
     #[test]
     fn multipliers_give_whole_orbit() {
         assert_eq!(canonical(&[2, 3, 1, 7]), vec![1, 3, 2, 7]);
         assert_eq!(
-            expand_by_multipliers(&[vec![1, 2, 6, 4]], 13),
-            vec![vec![1, 2, 6, 4], vec![1, 3, 2, 7]]
+            expand_by_multipliers(&[vec![1, 3, 2, 7]], 13),
+            (
+                vec![vec![1, 2, 6, 4], vec![1, 3, 2, 7]],
+                vec![vec![1, 2, 6, 4]]
+            )
         );
     }
 

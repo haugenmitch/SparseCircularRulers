@@ -87,6 +87,8 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
         solution.completed = true;
         solution.rulers = vec![vec![1]];
         solution.rulers_found = 1;
+        solution.orbits = vec![vec![1]];
+        solution.num_orbits = 1;
         solution.total_rulers_evaluated = 1;
         state.recalculate_global_metrics();
         return SearchStatus::Finished;
@@ -164,11 +166,14 @@ pub fn search_length(state: &mut State, ctx: &SearchContext) -> SearchStatus {
     // one ruler per multiplier orbit; a finished one generates the rest from them.
     found.sort();
     found.dedup();
+    let mut orbits = Vec::new();
     if status == SearchStatus::Finished {
-        found = expand_by_multipliers(&found, ctx.length);
+        (found, orbits) = expand_by_multipliers(&found, ctx.length);
     }
 
     let solution = state.solutions.get_mut(&ctx.length).unwrap();
+    solution.num_orbits = orbits.len() as u64;
+    solution.orbits = orbits;
     solution.total_rulers_evaluated = counters.evaluated.load(Ordering::Relaxed);
     solution.rulers_found = found.len() as u64;
     solution.rulers = found;

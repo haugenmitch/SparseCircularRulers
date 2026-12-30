@@ -1,10 +1,10 @@
 //! Backtracking search for complete canonical rulers of one length and segment count.
 //!
 //! Marks are placed left to right from `m_0 = 0, m_1 = 1`, with bitsets for the marks and
-//! the covered distances. ALGORITHM.md (sections 2 to 5) explains the pruning and symmetry
-//! rules and how the search is split into prefixes.
+//! the covered distances. ALGORITHM.md (sections 2 to 4 and 6) explains the pruning and
+//! symmetry rules and how the search is split into prefixes.
 //!
-//! The search keeps only one ruler of each multiplier orbit (section 9), whose marks have
+//! The search keeps only one ruler of each multiplier orbit (ALGORITHM.md, section 5), whose marks have
 //! no progression with a unit step longer than its leading run of 1s;
 //! `ruler::expand_by_multipliers` generates the rest.
 
@@ -718,12 +718,13 @@ mod tests {
         out
     }
 
-    /// Every ruler the search finds, splitting it into about `target` prefixes.
+    /// Every ruler the search finds and one ruler per orbit, splitting it into about `target`
+    /// prefixes.
     fn search_all<const W: usize, const H: usize>(
         length: u8,
         n: u8,
         target: usize,
-    ) -> Vec<Vec<u8>> {
+    ) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
         let s = Search::<W, H>::new(length, n);
         let running = AtomicBool::new(true);
         let counter = AtomicU64::new(0);
@@ -811,7 +812,11 @@ mod tests {
         for length in 2..=30u8 {
             let lb = crate::ruler::num_segments_lower_bound(length).max(2);
             for n in lb..=(lb + 1).min(length) {
-                let expected = brute_force(length, n);
+                // The orbits of every ruler, against those of the representatives the search
+                // keeps.
+                let rulers = brute_force(length, n);
+                let orbits = crate::ruler::expand_by_multipliers(&rulers, length).1;
+                let expected = (rulers, orbits);
                 assert_eq!(
                     search_all::<1, 1>(length, n, 1),
                     expected,

@@ -1,10 +1,10 @@
 """Loading and vectorized analysis of sparse circular ruler results.
 
-Results files store every ruler as a JSON list, so `json.load` on a large file
+Results files store every ruler (and one ruler per multiplier orbit) as a JSON list, so `json.load` on a large file
 builds tens of millions of Python objects (the 595 MB v0.10.2 file needs more
 than 26 GB of memory that way). This module instead pulls the ruler arrays out
 of the raw bytes with a regular expression, parses the numbers with numpy, and
-keeps one `uint16` matrix of shape (rulers, segments) per length. The parsed
+keeps one `uint16` matrix of shape (rulers, segments) per length, and one for its orbits. The parsed
 result is cached as an `.npz` file keyed by the source file's size and mtime,
 so later runs load in about a second.
 
@@ -22,12 +22,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 DEFAULT_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
 
-# A rulers array is a list of flat integer lists; capture everything between
-# the outer brackets.
-RULERS_RE = re.compile(rb'"rulers"\s*:\s*\[((?:\s*\[[\d,\s]*\]\s*,?)*)\s*\]')
+# A rulers or orbits array is a list of flat integer lists; capture the key and
+# everything between the outer brackets.
+RULERS_RE = re.compile(rb'"(rulers|orbits)"\s*:\s*\[((?:\s*\[[\d,\s]*\]\s*,?)*)\s*\]')
+ARRAYS = ("rulers", "orbits")
 NON_DIGITS = bytes(b if chr(b).isdigit() else ord(" ") for b in range(256))
 
 
@@ -46,6 +47,9 @@ class LengthResult:
     lower_bound: int
     completed: bool
     rulers: np.ndarray  # (n, k) uint16
+    # One ruler per orbit under multiplying the marks by a unit, (orbits, k) uint16.
+    # Empty for unfinished lengths and files written before orbits were saved.
+    orbits: np.ndarray = field(default_factory=lambda: np.zeros((0, 1), np.uint16))
     evaluated: int = 0
     clock_time: float = 0.0
     cpu_time: float = 0.0
@@ -89,15 +93,15 @@ def _cache_path(path: str, cache_dir: str) -> str:
 
 
 def _parse(path: str, with_rulers: bool) -> tuple[dict, list[np.ndarray | None]]:
-    """The file's JSON without rulers, and each rulers array as flat uint16 values."""
+    """The file's JSON without rulers, and each rulers or orbits array as flat uint16 values."""
     with open(path, "rb") as f:
         raw = f.read()
     blocks: list[bytes] = []
 
     def stash(match: re.Match) -> bytes:
-        """Replace a rulers array with its index in `blocks`."""
-        blocks.append(match.group(1))
-        return b'"rulers": %d' % (len(blocks) - 1)
+        """Replace a rulers or orbits array with its index in `blocks`."""
+        blocks.append(match.group(2))
+        return b'"%s": %d' % (match.group(1), len(blocks) - 1)
 
     meta = json.loads(RULERS_RE.sub(stash, raw))
     del raw
@@ -121,14 +125,14 @@ def load_results(path: str, cache_dir: str | None = DEFAULT_CACHE_DIR,
             print(f"Loading cached rulers from {cache}")
         with np.load(cache, allow_pickle=False) as npz:
             meta = json.loads(str(npz["meta"]))
-            arrays = {int(k[1:]): npz[k] for k in npz.files if k.startswith("L")}
-        return _build(path, meta, lambda L, idx: arrays.get(L))
+            arrays = {k: npz[k] for k in npz.files if k != "meta"}
+        return _build(path, meta, lambda key, L, idx: arrays.get(f"{key[0].upper()}{L}"))
 
     if verbose:
         print(f"Parsing {path} ({os.path.getsize(path) / 1e6:.0f} MB)...")
     meta, blocks = _parse(path, with_rulers)
 
-    def rulers_for(L: int, idx) -> np.ndarray | None:
+    def rulers_for(key: str, L: int, idx) -> np.ndarray | None:
         """The flat rulers of block `idx`, if loaded."""
         if not with_rulers or not isinstance(idx, int):
             return None
@@ -139,10 +143,11 @@ def load_results(path: str, cache_dir: str | None = DEFAULT_CACHE_DIR,
         os.makedirs(cache_dir, exist_ok=True)
         slim = {k: v for k, v in meta.items() if k != "solutions"}
         slim["solutions"] = {
-            L: {k: v for k, v in sol.items() if k != "rulers"}
+            L: {k: v for k, v in sol.items() if k not in ARRAYS}
             for L, sol in meta.get("solutions", {}).items()
         }
-        payload = {f"L{r.length}": r.rulers for r in results.sorted()}
+        payload = {f"R{r.length}": r.rulers for r in results.sorted()}
+        payload |= {f"O{r.length}": r.orbits for r in results.sorted()}
         tmp = cache + ".tmp.npz"
         np.savez(tmp, meta=np.array(json.dumps(slim)), **payload)
         os.replace(tmp, cache)
@@ -152,23 +157,28 @@ def load_results(path: str, cache_dir: str | None = DEFAULT_CACHE_DIR,
 
 
 def _build(path: str, meta: dict, rulers_for) -> Results:
-    """Results from parsed metadata; `rulers_for` gives each length's flat rulers."""
+    """Results from parsed metadata; `rulers_for(key, L, idx)` gives each length's flat rulers
+    or orbits."""
     results = Results(source=path, version=meta.get("version"),
                       total_evaluated=meta.get("total_rulers_evaluated", 0))
     for key, sol in meta.get("solutions", {}).items():
         L = int(key)
         k = sol.get("num_segments", 0)
-        flat = rulers_for(L, sol.get("rulers"))
-        if flat is None or k == 0:
-            rulers = np.zeros((0, max(k, 1)), np.uint16)
-        else:
-            rulers = flat.reshape(-1, k) if flat.ndim == 1 else flat
+
+        def matrix(key: str) -> np.ndarray:
+            """The length's rulers or orbits as an (n, k) matrix."""
+            flat = rulers_for(key, L, sol.get(key))
+            if flat is None or k == 0:
+                return np.zeros((0, max(k, 1)), np.uint16)
+            return flat.reshape(-1, k) if flat.ndim == 1 else flat
+
         results.lengths[L] = LengthResult(
             length=L,
             num_segments=k,
             lower_bound=sol.get("lower_bound_num_segments", 0),
             completed=bool(sol.get("completed", True)),
-            rulers=rulers,
+            rulers=matrix("rulers"),
+            orbits=matrix("orbits"),
             evaluated=sol.get("total_rulers_evaluated", 0),
             clock_time=_secs(sol.get("total_clock_time")),
             cpu_time=_secs(sol.get("total_cpu_time")),
@@ -243,6 +253,28 @@ def canonical(rulers: np.ndarray) -> np.ndarray:
         less = diff[r, first] & (cand[r, first] < cur[r, first])
         best[rows[less]] = cand[less]
     return best
+
+
+def units(length: int) -> np.ndarray:
+    """Multipliers u in 1..L/2 with gcd(u, L) = 1; -u gives the reflection of u's image."""
+    u = np.arange(1, length // 2 + 1)
+    return u[np.gcd(u, length) == 1]
+
+
+def orbit_sizes(orbits: np.ndarray, length: int, chunk: int = 20_000) -> np.ndarray:
+    """Number of canonical rulers in the multiplier orbit of each ruler in `orbits`."""
+    n, k = orbits.shape
+    us = units(length)
+    out = np.zeros(n, np.int64)
+    for sl in chunks(n, chunk):
+        rows = orbits[sl].astype(np.int64)
+        marks = np.concatenate([np.zeros((rows.shape[0], 1), np.int64), np.cumsum(rows[:, :-1], axis=1)], axis=1)
+        images = np.sort(marks[:, None, :] * us[None, :, None] % length, axis=2)  # (c, U, k)
+        segments = np.diff(np.concatenate([images, images[:, :, :1] + length], axis=2), axis=2)
+        canon = canonical(segments.reshape(-1, k).astype(np.uint16))
+        h = np.sort(row_hash(canon).reshape(rows.shape[0], us.size), axis=1)
+        out[sl] = 1 + (np.diff(h, axis=1) != 0).sum(axis=1)
+    return out
 
 
 def row_keys(rulers: np.ndarray) -> np.ndarray:

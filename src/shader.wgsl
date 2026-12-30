@@ -1,6 +1,6 @@
 // Backtracking search for complete circular rulers, as in `Dfs::run` (search.rs). Each thread
 // searches one prefix for at most node_budget nodes per pass, then saves its state.
-// See ALGORITHM.md, section 7, for how it differs from the CPU search.
+// See ALGORITHM.md, section 6, for how it differs from the CPU search.
 //
 // WORDS, HWORDS, and MARKS are substituted when the pipeline is built, so loops over bitsets
 // and per-depth arrays have constant bounds and stay in registers. Words are only indexed by

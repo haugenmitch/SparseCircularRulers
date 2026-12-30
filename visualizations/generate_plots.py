@@ -222,6 +222,13 @@ class Summary:
     multisets: dict[int, int]
     k: dict[int, int] = field(default_factory=dict)
     counts: dict[int, int] = field(default_factory=dict)
+    # Size of each multiplier orbit, for lengths whose results list their orbits.
+    orbit_sizes: dict[int, np.ndarray] = field(default_factory=dict)
+
+
+def orbit_task(L: int) -> tuple[int, np.ndarray]:
+    """Sizes of the orbits of length L."""
+    return L, rd.orbit_sizes(RESULTS.lengths[L].orbits, L)
 
 
 def analyse(results: rd.Results, lengths: list[int], pool, chunk: int) -> Summary:
@@ -235,6 +242,8 @@ def analyse(results: rd.Results, lengths: list[int], pool, chunk: int) -> Summar
     stats: dict[int, LengthStats] = {}
     link_lengths = sorted(lengths, key=lambda L: -results.lengths[L].count) if ARGS.need_links else []
     link_jobs = pool.imap_unordered(link_task, link_lengths)
+    orbit_lengths = [L for L in lengths if ARGS.need_orbits and results.lengths[L].orbits.shape[0]]
+    orbit_jobs = pool.imap_unordered(orbit_task, orbit_lengths)
     for st in pool.imap_unordered(chunk_stats, tasks):
         if st.length in stats:
             stats[st.length].merge(st)
@@ -244,7 +253,8 @@ def analyse(results: rd.Results, lengths: list[int], pool, chunk: int) -> Summar
     for L, lk, ms in link_jobs:
         links[L] = lk
         multisets[L] = ms
-    summary = Summary(lengths=lengths, stats=stats, links=links, multisets=multisets)
+    summary = Summary(lengths=lengths, stats=stats, links=links, multisets=multisets,
+                      orbit_sizes=dict(orbit_jobs))
     for L in lengths:
         summary.k[L] = results.lengths[L].num_segments
         summary.counts[L] = results.lengths[L].count
@@ -291,7 +301,7 @@ def fig_segments_vs_length():
     fig, (ax, ax2) = plt.subplots(2, 1, figsize=(12, 8), sharex=True,
                                   gridspec_kw={"height_ratios": [3, 2]})
     ax.step(Ls, lb, where="mid", color=YELLOW, ls="--", lw=1.5,
-            label="lower bound: smallest k with k(k-1)+1 ≥ L")
+            label="lower bound")
     ax.plot(Ls, ks, "o", color=BLUE, ms=5, label="minimal k found")
     d = drops(S)
     ax.plot(d, [S.k[L] for L in d], "o", mfc="none", mec=RED, ms=12, mew=2,
@@ -329,9 +339,6 @@ def fig_solutions_vs_length():
         for i, run in enumerate(runs):
             ax.plot(run, [S.counts[L] for L in run], "-o", color=k_color(k), ms=4, lw=1.2,
                     label=f"k = {k}" if i == 0 else None)
-    iso = isolated(S)
-    ax.plot(iso, [S.counts[L] for L in iso], "o", mfc="none", mec=FG, ms=11, mew=1.5,
-            label="no one-edit link to L±1")
     ax.set_yscale("log")
     ax.set_xlabel("ruler length L")
     ax.set_ylabel("distinct solutions (up to rotation/reflection)")
@@ -1016,6 +1023,67 @@ def fig_search_performance():
     return save(fig, "search_performance.png")
 
 
+def full_orbit(L: int) -> int:
+    """Canonical rulers in an orbit with no extra symmetry: phi(L)/2 (at least 1)."""
+    return max(1, rd.units(L).size)
+
+
+def fig_orbits_vs_length():
+    """Rulers and orbits per length, and rulers per orbit against the full orbit size."""
+    S = SUMMARY
+    Ls = np.array(sorted(S.orbit_sizes))
+    rulers = np.array([S.counts[L] for L in Ls])
+    orbits = np.array([S.orbit_sizes[L].size for L in Ls])
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(12, 9.5), sharex=True,
+                                  gridspec_kw={"height_ratios": [3, 2], "hspace": 0.3})
+    ax.plot(Ls, rulers, "-o", color=BLUE, ms=4, lw=1.2, label="canonical rulers")
+    ax.plot(Ls, orbits, "-o", color=ORANGE, ms=4, lw=1.2, label="orbits")
+    ax.set_yscale("log")
+    ax.set_ylabel("count")
+    ax.set_title("Rulers and their orbits under multiplying the marks by a unit")
+    ax.set_xlabel("ruler length L")
+    ax.tick_params(labelbottom=True)
+    ax.legend(loc="upper left")
+    full = np.array([full_orbit(L) for L in Ls])
+    ax2.step(Ls, full, where="mid", color=YELLOW, ls="--", lw=1.5, label="full orbit: φ(L)/2")
+    ax2.plot(Ls, rulers / orbits, "o", color=BLUE, ms=4, label="rulers per orbit (mean)")
+    ax2.set_ylabel("rulers per orbit")
+    ax2.set_xlabel("ruler length L")
+    ax2.legend(loc="upper left")
+    return save(fig, "orbits_vs_length.png")
+
+
+def fig_orbit_sizes():
+    """Share of full-size orbits per length, and the relative size of the others."""
+    S = SUMMARY
+    Ls = sorted(S.orbit_sizes)
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(12, 9), sharex=True,
+                                  gridspec_kw={"hspace": 0.35})
+    share = [np.mean(S.orbit_sizes[L] == full_orbit(L)) for L in Ls]
+    ax.bar(Ls, share, color=[k_color(S.k[L]) for L in Ls], width=0.85)
+    ax.set_ylim(0, 1.05)
+    ax.set_ylabel("share of orbits")
+    ax.set_title("Orbits of full size φ(L)/2 (colour: segment count)")
+    ax.set_xlabel("ruler length L")
+    ax.tick_params(labelbottom=True)
+    xs, ys, ns = [], [], []
+    for L in Ls:
+        sizes, counts = np.unique(S.orbit_sizes[L], return_counts=True)
+        keep = sizes < full_orbit(L)
+        xs += [L] * int(keep.sum())
+        ys += list(sizes[keep] / full_orbit(L))
+        ns += list(counts[keep])
+    if xs:
+        sc = ax2.scatter(xs, ys, s=12 + 30 * np.log10(np.array(ns)), c=np.log10(ns),
+                         cmap=MCH_CMAP, vmin=0, vmax=max(1, np.log10(max(ns))))
+        fig.colorbar(sc, ax=ax2, pad=0.01, label="log10 orbits")
+    ax2.set_ylim(0, 1)
+    ax2.set_ylabel("size / φ(L)/2")
+    ax2.set_xlabel("ruler length L")
+    ax2.set_title("Smaller orbits: rulers with extra symmetry", fontsize=12)
+    return save(fig, "orbit_sizes.png")
+
+
 GROUPS = {
     "overview": [fig_segments_vs_length, fig_solutions_vs_length, fig_solutions_vs_slack, fig_count_pairs,
                  fig_segment_value_range, fig_segment_frequency_heatmap, fig_segment_structure,
@@ -1025,6 +1093,7 @@ GROUPS = {
     "involvement": [fig_involvement_vs_length, ("focus", fig_involvement_focus)],
     "boundaries": [fig_boundary_vs_length, ("focus", fig_boundary_focus)],
     "redundancy": [fig_distance_redundancy],
+    "orbits": [fig_orbits_vs_length, fig_orbit_sizes],
     "performance": [fig_search_performance],
 }
 
@@ -1083,6 +1152,11 @@ def main():
     # Skip the expensive per-ruler analyses that no requested figure uses.
     ARGS.need_usage = bool({"involvement", "boundaries"} & set(groups))
     ARGS.need_links = bool({"relations", "overview"} & set(groups))
+    ARGS.need_orbits = "orbits" in groups
+    if ARGS.need_orbits and not any(RESULTS.lengths[L].orbits.shape[0] for L in lengths):
+        print("Skipping the orbits figures: the results file lists no orbits")
+        groups = [g for g in groups if g != "orbits"]
+        ARGS.need_orbits = False
     ctx = mp.get_context("fork")
     t1 = time.time()
     with ctx.Pool(ARGS.jobs) as pool:
