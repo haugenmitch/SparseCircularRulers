@@ -101,6 +101,8 @@ The pages in `tools/visualizers/` open straight from disk in a browser.
 | Page | Shows |
 | --- | --- |
 | `index.html` | One ruler: dial, arc matrix, distance multiplicities, its multiplier orbit, and complete rulers one edit away. `index.html#1,3,2,7` opens a ruler. |
-| `solution_graph.html` | The one-edit graph in 3D, from bundled rulers up to length 50 or a loaded results file, with links from each ruler to its orbit's representative and, optionally, between rulers one moved mark apart. "collapse orbits" draws each orbit as one node. `#find=1,3,10,2,5` focuses a ruler; `[`/`]` and Shift+`[`/`]` step the length range, `R` spins. |
+| `solution_graph.html` | The one-edit graph in 3D, from bundled rulers up to length 79 or a loaded results file, with links between the rulers of each multiplier orbit and, optionally, between rulers one moved mark apart. "collapse orbits" draws each orbit as one node. `#find=1,3,10,2,5` focuses a ruler; `[`/`]` and Shift+`[`/`]` step the length range, `R` spins. |
+
+The bundle holds one ruler per orbit, and the page generates the rest. `tools/bundle_ruler_data.py <results_json> <max_length> tools/visualizers/solution_graph.html` rebuilds it from a results file that records orbits.
 
 Smoke tests for both are in `tools/visualizers/tests/`: `npm install && npx playwright install chromium && npm test` (needs network for three.js).

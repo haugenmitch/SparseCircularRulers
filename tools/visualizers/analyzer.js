@@ -92,13 +92,6 @@ function arcLength(start, count) {
     return prefix[start + count] - prefix[start];
 }
 
-function compareSequences(a, b) {
-    for (let i = 0; i < a.length; i++) {
-        if (a[i] !== b[i]) return a[i] - b[i];
-    }
-    return 0;
-}
-
 // Run full analysis on the current input ruler
 function analyzeCurrentRuler() {
     errorAlert.style.display = 'none';
@@ -130,6 +123,7 @@ function analyzeCurrentRuler() {
         renderSVGVisualizer();
         renderMatrixTable();
         renderLengthsGrid();
+        renderOrbit();
         renderExplorationGraph();
 
         const rulerText = currentRuler.join(',');
@@ -574,6 +568,40 @@ function getUniqueNeighbors(ruler) {
         if (!entry.mods.includes(text)) entry.mods.push(text);
     });
     return Array.from(neighborsMap.values());
+}
+
+// List the rulers reached by multiplying the current ruler's marks by each unit of L, with the
+// smallest (the orbit's representative) first
+function renderOrbit() {
+    const summary = document.getElementById('orbit-summary');
+    const list = document.getElementById('orbit-members');
+    const { members, fullSize } = multiplierOrbit(currentRuler);
+    const ownKey = canonicalKey(currentRuler);
+    const self = members.find(member => member.key === ownKey);
+    const complete = isComplete(currentRuler);
+    summary.textContent = `Multiplying every mark by a unit u of L (gcd(u, ${currentL}) = 1, u ≤ ${Math.floor(currentL / 2)}) ` +
+        `${complete ? 'keeps the ruler complete' : 'gives rulers missing as many distances'}. ` +
+        `This orbit has ${members.length} ruler${members.length === 1 ? '' : 's'} of a possible ${fullSize}` +
+        (self.units.length > 1 ? `, because ×${self.units.slice(1).join(', ×')} map${self.units.length > 2 ? '' : 's'} this ruler to itself. ` : '. ') +
+        `Its representative, the smallest, is [${members[0].ruler.join(', ')}].`;
+    list.innerHTML = '';
+    for (const member of members) {
+        const badge = document.createElement('span');
+        badge.className = 'preset-badge' + (member === self ? ' current' : '');
+        badge.textContent = `[${member.ruler.join(', ')}] `;
+        const details = document.createElement('span');
+        details.className = 'dim';
+        details.textContent = (member === self ? 'this ruler' : `×${member.units[0]}`) + (member === members[0] ? ', representative' : '');
+        badge.appendChild(details);
+        badge.addEventListener('click', () => {
+            rulerInput.value = member.ruler.join(', ');
+            analyzeCurrentRuler();
+        });
+        badge.addEventListener('mouseenter', () => setTerminalMessage(
+            `$ ×${member.units.join(', ×')}: [${currentRuler.join(', ')}] → [${member.ruler.join(', ')}]`));
+        badge.addEventListener('mouseleave', () => setTerminalMessage(IDLE_MESSAGE));
+        list.appendChild(badge);
+    }
 }
 
 // Draw one node box of the exploration graph; returns its group

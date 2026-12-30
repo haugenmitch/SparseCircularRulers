@@ -131,6 +131,7 @@ select {
 .btn.secondary:hover,
 .btn.secondary:focus-visible {
     background: var(--blue);
+    color: var(--ink);
 }
 
 input[type="text"],

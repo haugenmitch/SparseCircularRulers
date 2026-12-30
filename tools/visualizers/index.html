@@ -113,6 +113,16 @@
             color: var(--ink);
         }
 
+        .preset-badge.current {
+            color: var(--purple);
+        }
+
+        .orbit-summary {
+            color: var(--dim);
+            line-height: 1.45;
+            margin: 0 0 0.8em;
+        }
+
         /* Error box, like the site's filler banner */
         .alert {
             border: 1px dashed var(--red);
@@ -676,6 +686,13 @@
                     </tbody>
                 </table>
             </div>
+        </section>
+
+        <!-- Multiplier Orbit Panel -->
+        <section class="frame">
+            <div class="frame-title"><span>multiplier orbit</span><span>click a ruler to analyze it</span></div>
+            <p class="orbit-summary" id="orbit-summary"></p>
+            <div class="presets-list" id="orbit-members"></div>
         </section>
 
         <!-- Exploration Graph Panel -->

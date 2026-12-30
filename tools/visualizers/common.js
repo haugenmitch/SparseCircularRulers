@@ -41,9 +41,11 @@ const KNOWN_SOLUTION_COUNTS = [
 ];
 const KNOWN_MAX_LENGTH = KNOWN_MIN_SEGMENTS.length - 1;
 
-// Colors of the edits that relate rulers of neighboring lengths, used by both pages
-// (the mch blue, green, yellow, and dim gray)
-const EDIT_COLORS = { add: '#7cb2f0', split: '#7fe97f', permutation: '#f0e68c', same: '#a8a8a8' };
+// Colors of the relations between rulers, used by both pages (the mch blue, green, yellow,
+// purple, teal, and dim gray)
+const EDIT_COLORS = {
+    add: '#7cb2f0', split: '#7fe97f', permutation: '#f0e68c', orbit: '#c792ea', move: '#80cbc4', same: '#a8a8a8'
+};
 
 // Parse text such as "1, 2, 3", "[1 2 3]" or "1,2,3" into positive integer segments
 function parseRuler(text) {
@@ -97,6 +99,43 @@ function canonicalKey(seg) {
     let key = '';
     for (let i = 0; i < n; i++) key += (i ? ',' : '') + seg[(start + dir * i + n) % n];
     return key;
+}
+
+// Dictionary order of two segment lists of the same length
+function compareSequences(a, b) {
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+}
+
+function gcd(a, b) {
+    while (b) [a, b] = [b, a % b];
+    return a;
+}
+
+// The multiplier orbit of a ruler (ALGORITHM.md, section 5): multiplying every mark by a unit u
+// of L (gcd(u, L) = 1) keeps a ruler complete, and -u gives the mirror image of u's ruler, so
+// the units 1..L/2 reach every canonical ruler of the orbit. Returns the members, each the
+// canonical ruler with the units that map `ruler` to it, sorted with the representative (the
+// smallest, as the solver records it) first, and the size of an orbit without extra symmetry.
+function multiplierOrbit(ruler) {
+    const L = ruler.reduce((sum, s) => sum + s, 0);
+    const marks = [0];
+    for (let i = 0; i + 1 < ruler.length; i++) marks.push(marks[i] + ruler[i]);
+    const byKey = new Map();
+    let fullSize = 0;
+    for (let u = 1; u <= Math.max(1, Math.floor(L / 2)); u++) {
+        if (gcd(u, L) !== 1) continue;
+        fullSize++;
+        const image = marks.map(m => m * u % L).sort((a, b) => a - b);
+        const segments = image.map((m, i) => (i + 1 < image.length ? image[i + 1] : L + image[0]) - m);
+        const key = canonicalKey(segments);
+        if (!byKey.has(key)) byKey.set(key, { ruler: key.split(',').map(Number), key, units: [] });
+        byKey.get(key).units.push(u);
+    }
+    const members = Array.from(byKey.values()).sort((a, b) => compareSequences(a.ruler, b.ruler));
+    return { members, fullSize };
 }
 
 // Whether every distance 1..L-1 is measured by an arc of consecutive segments. Arcs of c and

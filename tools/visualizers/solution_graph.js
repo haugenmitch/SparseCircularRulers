@@ -4,13 +4,17 @@
 'use strict';
 
 const COLORS = EDIT_COLORS;
-const LINK_TYPES = ['add', 'split', 'permutation'];
+// Index order of the link types in the worker's (source, target, type) triples. add and split
+// link a ruler to one of the next length; the others join rulers of one length.
+const LINK_TYPES = ['add', 'split', 'permutation', 'orbit', 'move'];
+const SAME_LENGTH = new Set(['permutation', 'orbit', 'move']);
 const LENGTH_SLICE_SPACING = 45;
 // Ranges with more rulers than this ask before drawing
 const CONFIRM_NODES = 60000;
 // Larger graphs draw coarser spheres
 const COARSE_NODES = 20000;
 const NODE_REL_SIZE = 4;
+const EMPTY_SELECTION = '<span class="empty">Click a node to inspect its ruler.</span>';
 const state = {
     packed: null,         // every ruler's segments as bytes, each ruler followed by a 0
     byLength: new Map(),  // length -> { ranges: [[start, end), ...] in packed, count }
@@ -33,25 +37,36 @@ function showLoading(message) {
     $('loading').style.display = message ? 'flex' : 'none';
 }
 
-// Runs in a Web Worker, with canonicalOrder, canonicalKey and forEachEdit from common.js. Messages:
+// Runs in a Web Worker, with the functions of common.js listed in startWorker. Messages:
 //   { type: 'parse', file }: streams a results JSON file and returns its rulers packed as bytes,
 //     without parsing the file as one JSON value (the results files are ~600 MB).
-//   { type: 'relations', packed, enabled, chain }: canonical keys of the packed rulers and the
-//     links between them, as (source, target, type) index triples.
+//   { type: 'relations', packed, representatives, enabled, permutation, orbit }: canonical
+//     keys of the packed rulers (of every ruler in their orbits when they are representatives),
+//     the index of each one's orbit representative, and the links between them, as (source,
+//     target, type) index triples with types in LINK_TYPES order.
 function graphWorker() {
-    function relations({ packed, enabled, permutation, chain }) {
-        const rulers = [], lengths = [], ordinals = [];
-        const perLength = new Map();
-        let start = 0, sum = 0;
+    function relations({ packed, representatives, enabled, permutation, orbit }) {
+        let rulers = [];
+        let start = 0;
         for (let i = 0; i < packed.length; i++) {
-            if (packed[i]) { sum += packed[i]; continue; }
+            if (packed[i]) continue;
             rulers.push(packed.subarray(start, i));
-            lengths.push(sum);
-            const ordinal = (perLength.get(sum) || 0) + 1;
-            perLength.set(sum, ordinal);
-            ordinals.push(ordinal);
             start = i + 1;
-            sum = 0;
+        }
+        // Each length's rulers in dictionary order, as in a results file
+        if (representatives) {
+            rulers = rulers.flatMap(ruler => multiplierOrbit(Array.from(ruler)).members.map(member => member.ruler))
+                .map(ruler => ({ ruler, length: ruler.reduce((total, s) => total + s, 0) }))
+                .sort((a, b) => a.length - b.length || compareSequences(a.ruler, b.ruler))
+                .map(entry => entry.ruler);
+        }
+        const lengths = [], ordinals = [];
+        const perLength = new Map();
+        for (const ruler of rulers) {
+            const sum = ruler.reduce((total, s) => total + s, 0);
+            lengths.push(sum);
+            perLength.set(sum, (perLength.get(sum) || 0) + 1);
+            ordinals.push(perLength.get(sum));
         }
         const keys = rulers.map(canonicalKey);
         const index = new Map(keys.map((key, i) => [key, i]));
@@ -59,8 +74,8 @@ function graphWorker() {
         const seen = new Set();
         const link = (source, candidate, type) => {
             const target = index.get(canonicalKey(candidate));
-            if (target === undefined || seen.has(target * 3 + type)) return;
-            seen.add(target * 3 + type);
+            if (target === undefined || seen.has(target * 8 + type)) return;
+            seen.add(target * 8 + type);
             links.push(source, target, type);
         };
 
@@ -72,6 +87,35 @@ function graphWorker() {
                 (candidate, edit) => link(r, candidate, edit === 'add' ? 0 : 1));
         }
 
+        // Moving one mark: merge two neighboring segments, then split any segment. Each pair of
+        // rulers is linked once, from the earlier one.
+        if (enabled.move) {
+            for (let r = 0; r < rulers.length; r++) {
+                seen.clear();
+                forEachEdit(Array.from(rulers[r]), { samemerge: true }, merged =>
+                    forEachEdit(merged, { samesplit: true }, candidate => {
+                        const target = index.get(canonicalKey(candidate));
+                        if (target > r && !seen.has(target)) {
+                            seen.add(target);
+                            links.push(r, target, 4);
+                        }
+                    }));
+            }
+        }
+
+        // Every ruler's orbit, named by its smallest member, as the solver records it. Orbits and
+        // permutation groups are drawn as stars: each other member links to the smallest, which
+        // keeps them together with one link per ruler instead of one per pair. A loaded file has
+        // whole lengths, so every member is present.
+        const orbits = new Int32Array(rulers.length).fill(-1);
+        for (let r = 0; r < rulers.length; r++) {
+            if (orbits[r] >= 0) continue;
+            const members = multiplierOrbit(Array.from(rulers[r])).members
+                .map(member => index.get(member.key)).filter(i => i !== undefined);
+            for (const i of members) orbits[i] = members[0];
+            if (orbit) for (const i of members.slice(1)) links.push(members[0], i, 3);
+        }
+
         if (permutation) {
             const groups = new Map();
             rulers.forEach((ruler, r) => {
@@ -80,21 +124,17 @@ function graphWorker() {
                 groups.get(signature).push(r);
             });
             for (const group of groups.values()) {
-                for (let i = 0; i < group.length; i++) {
-                    if (chain) {
-                        if (i + 1 < group.length) links.push(group[i], group[i + 1], 2);
-                    } else {
-                        for (let j = i + 1; j < group.length; j++) links.push(group[i], group[j], 2);
-                    }
-                }
+                const center = group.reduce((best, r) => compareSequences(rulers[r], rulers[best]) < 0 ? r : best);
+                for (const r of group) if (r !== center) links.push(center, r, 2);
             }
         }
 
         const result = {
             keys, lengths: Uint16Array.from(lengths), ordinals: Int32Array.from(ordinals),
-            links: Int32Array.from(links)
+            orbits, links: Int32Array.from(links)
         };
-        self.postMessage({ type: 'relations', result }, [result.lengths.buffer, result.ordinals.buffer, result.links.buffer]);
+        self.postMessage({ type: 'relations', result },
+            [result.lengths.buffer, result.ordinals.buffer, result.orbits.buffer, result.links.buffer]);
     }
 
     async function parse({ file }) {
@@ -173,7 +213,8 @@ function graphWorker() {
 }
 
 function startWorker(onMessage) {
-    const shared = [canonicalOrder, canonicalKey, forEachEdit].map(f => f.toString()).join('\n');
+    const shared = [canonicalOrder, canonicalKey, forEachEdit, compareSequences, gcd, multiplierOrbit]
+        .map(f => f.toString()).join('\n');
     const blob = new Blob([`${shared}\n(${graphWorker.toString()})()`], { type: 'text/javascript' });
     const url = URL.createObjectURL(blob);
     const worker = new Worker(url);
@@ -192,8 +233,9 @@ function startWorker(onMessage) {
     return worker;
 }
 
-// Index packed rulers by length. Rulers of one length are usually stored together.
-function setData(packed, source) {
+// Index packed rulers by length. Bundled data holds only each orbit's representative, and the
+// relations worker generates the rest; a length's count is then its whole number of rulers.
+function setData(packed, source, representatives = false) {
     const byLength = new Map();
     let start = 0, sum = 0, total = 0;
     for (let i = 0; i < packed.length; i++) {
@@ -209,7 +251,26 @@ function setData(packed, source) {
         sum = 0;
     }
     if (!total) throw new Error('no rulers found');
+    if (representatives) {
+        total = 0;
+        for (const [length, entry] of byLength) {
+            if (KNOWN_SOLUTION_COUNTS[length] !== undefined) entry.count = KNOWN_SOLUTION_COUNTS[length];
+            else {
+                entry.count = 0;
+                for (const [from, to] of entry.ranges) {
+                    let start = from;
+                    for (let i = from; i < to; i++) {
+                        if (packed[i]) continue;
+                        entry.count += multiplierOrbit(Array.from(packed.subarray(start, i))).members.length;
+                        start = i + 1;
+                    }
+                }
+            }
+            total += entry.count;
+        }
+    }
     state.packed = packed;
+    state.representatives = representatives;
     state.byLength = byLength;
     state.minLength = Math.min(...byLength.keys());
     state.maxLength = Math.max(...byLength.keys());
@@ -224,10 +285,10 @@ async function loadBundledData() {
     const encoded = $('bundled-ruler-data').textContent.trim();
     const compressed = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
-    setData(new Uint8Array(await new Response(stream).arrayBuffer()), 'Bundled');
+    setData(new Uint8Array(await new Response(stream).arrayBuffer()), 'Bundled', true);
     $('min-length').value = state.minLength;
     $('max-length').value = Math.min(25, state.maxLength);
-    buildGraph();
+    buildGraph(true);
 }
 
 function loadFile(file) {
@@ -251,7 +312,7 @@ function loadFile(file) {
         if (message.skipped) {
             $('data-source').textContent += ` Skipped ${formatNumber(message.skipped)} rulers of unfinished lengths.`;
         }
-        buildGraph();
+        buildGraph(true);
     });
     state.worker.postMessage({ type: 'parse', file });
 }
@@ -266,9 +327,19 @@ function readRange() {
     return { min, max };
 }
 
-function buildGraph() {
+// The inputs that decide what a build draws; changing one of them rebuilds the graph
+const BUILD_INPUTS = ['show-add', 'show-split', 'show-permutation', 'show-orbit', 'show-move',
+    'collapse-orbits', 'hide-isolated'];
+
+// Build the graph for the current inputs. One change can reach here twice, such as Enter in a
+// length box and the change event after it, so a request for the graph last asked for (built,
+// or declined at the size prompt) is skipped unless forced: new data, a find, or Enter.
+function buildGraph(force = false) {
     if (!state.packed) return;
     const { min, max } = readRange();
+    const request = JSON.stringify([min, max, ...BUILD_INPUTS.map(id => $(id).checked)]);
+    if (!force && request === state.lastRequest) return;
+    state.lastRequest = request;
     const entries = [];
     for (let length = min; length <= max; length++) {
         if (state.byLength.has(length)) entries.push(state.byLength.get(length));
@@ -298,12 +369,14 @@ function buildGraph() {
     state.worker.postMessage({
         type: 'relations',
         packed,
+        representatives: state.representatives,
         enabled: {
             add: $('show-add').checked,
-            split: $('show-split').checked
+            split: $('show-split').checked,
+            move: $('show-move').checked
         },
         permutation: $('show-permutation').checked,
-        chain: $('permutation-mode').value === 'chain'
+        orbit: $('show-orbit').checked
     }, [packed.buffer]);
 }
 
@@ -323,25 +396,103 @@ function findComponents(count, links) {
     return { roots, sizes, ids };
 }
 
-async function finishGraph({ keys, lengths, ordinals, links }, min, max) {
+// The graph with one node per orbit, in place of its rulers: links between rulers of two orbits
+// become one link between the orbits (per type), and links within an orbit disappear. Each node
+// keeps its representative's key and gets the keys of its members.
+function collapseOrbits({ keys, lengths, orbits, links }) {
+    const reps = [], nodeOf = new Int32Array(keys.length), position = new Map();
+    for (let i = 0; i < keys.length; i++) {
+        if (!position.has(orbits[i])) {
+            position.set(orbits[i], reps.length);
+            reps.push(orbits[i]);
+        }
+        nodeOf[i] = position.get(orbits[i]);
+    }
+    const members = reps.map(() => []);
+    keys.forEach((key, i) => members[nodeOf[i]].push(key));
+    // Orbits numbered within each length, in the order the results list their representatives
+    const perLength = new Map();
+    const ordinals = reps.map(r => {
+        perLength.set(lengths[r], (perLength.get(lengths[r]) || 0) + 1);
+        return perLength.get(lengths[r]);
+    });
+    const collapsed = [], seen = new Set();
+    for (let i = 0; i < links.length; i += 3) {
+        let a = nodeOf[links[i]], b = nodeOf[links[i + 1]];
+        const type = links[i + 2];
+        if (a === b) continue;
+        if (SAME_LENGTH.has(LINK_TYPES[type]) && a > b) [a, b] = [b, a];
+        const id = (a * reps.length + b) * LINK_TYPES.length + type;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        collapsed.push(a, b, type);
+    }
+    return {
+        keys: reps.map(r => keys[r]), lengths: reps.map(r => lengths[r]), ordinals,
+        orbits: reps.map((_, j) => j), links: Int32Array.from(collapsed), members
+    };
+}
+
+// A layout force that pulls every length's layer toward the vertical axis, so the layers stack
+// instead of each drifting sideways along the links to its neighbors
+function layerCentering(strength) {
+    let nodes = [];
+    const force = alpha => {
+        const sums = new Map();
+        for (const node of nodes) {
+            const sum = sums.get(node.length) || { x: 0, z: 0, n: 0 };
+            sum.x += node.x || 0; sum.z += node.z || 0; sum.n++;
+            sums.set(node.length, sum);
+        }
+        for (const node of nodes) {
+            const sum = sums.get(node.length);
+            node.vx -= (sum.x / sum.n) * strength * alpha * 10;
+            node.vz -= (sum.z / sum.n) * strength * alpha * 10;
+            node.vx -= (node.x || 0) * strength * alpha;
+            node.vz -= (node.z || 0) * strength * alpha;
+        }
+    };
+    force.initialize = initial => { nodes = initial; };
+    return force;
+}
+
+// Canonical rulers in an orbit without extra symmetry: the units of L up to L/2
+function fullOrbitSize(length) {
+    let count = 0;
+    for (let u = 1; u <= Math.max(1, Math.floor(length / 2)); u++) if (gcd(u, length) === 1) count++;
+    return count;
+}
+
+async function finishGraph(result, min, max) {
+    const collapse = $('collapse-orbits').checked;
+    const orbitCount = new Set(result.orbits).size;
+    // Members of each ruler's orbit, by its representative's index
+    const orbitSizes = new Map();
+    for (const r of result.orbits) orbitSizes.set(r, (orbitSizes.get(r) || 0) + 1);
+    const { keys, lengths, ordinals, orbits, links, members } = collapse ? collapseOrbits(result) : result;
     const centerLength = (min + max) / 2;
     const nodes = keys.map((key, i) => {
         const segments = key.split(',').map(Number);
         return {
             id: key, segments, length: lengths[i], segmentCount: segments.length, resultIndex: ordinals[i],
             signature: segments.slice().sort((a, b) => a - b).join(','),
+            orbit: orbits[i], orbitRep: keys[orbits[i]],
+            orbitSize: collapse ? members[i].length : orbitSizes.get(orbits[i]),
+            fullOrbitSize: fullOrbitSize(lengths[i]), members: collapse ? members[i] : null,
             fy: -(lengths[i] - centerLength) * LENGTH_SLICE_SPACING,
-            degree: 0, inDegree: 0, outDegree: 0, permutationDegree: 0, adjacent: []
+            degree: 0, inDegree: 0, outDegree: 0, sameLengthDegree: 0, adjacent: []
         };
     });
     const linkCount = links.length / 3;
+    const typeCounts = Object.fromEntries(LINK_TYPES.map(type => [type, 0]));
     for (let i = 0; i < links.length; i += 3) {
         const source = nodes[links[i]], target = nodes[links[i + 1]], type = LINK_TYPES[links[i + 2]];
+        typeCounts[type]++;
         source.degree++;
         target.degree++;
-        if (type === 'permutation') {
-            source.permutationDegree++;
-            target.permutationDegree++;
+        if (SAME_LENGTH.has(type)) {
+            source.sameLengthDegree++;
+            target.sameLengthDegree++;
         } else {
             source.outDegree++;
             target.inDegree++;
@@ -355,13 +506,15 @@ async function finishGraph({ keys, lengths, ordinals, links }, min, max) {
         node.componentSize = sizes.get(roots[i]);
     });
     const isolated = nodes.filter(node => node.degree === 0).length;
-    let permutations = 0, maxDegree = 1;
-    for (let i = 2; i < links.length; i += 3) if (links[i] === 2) permutations++;
+    let maxDegree = 1;
     for (const node of nodes) maxDegree = Math.max(maxDegree, node.degree);
 
-    state.allKeys = new Set(keys);
+    state.collapsed = collapse;
+    state.allKeys = new Set(result.keys);
     state.nodes = $('hide-isolated').checked ? nodes.filter(node => node.degree > 0) : nodes;
-    state.byKey = new Map(state.nodes.map(node => [node.id, node]));
+    // Collapsed, a ruler's key finds the node of its orbit
+    state.byKey = new Map(state.nodes.flatMap(node =>
+        (node.members || [node.id]).map(key => [key, node])));
     state.signatureGroups = new Map();
     for (const node of state.nodes) {
         if (!state.signatureGroups.has(node.signature)) state.signatureGroups.set(node.signature, []);
@@ -377,17 +530,29 @@ async function finishGraph({ keys, lengths, ordinals, links }, min, max) {
         state.linkEnds[2 * (i / 3) + 1] = nodeIndex.get(keys[links[i + 1]]);
     }
     // Same size as the library's spheres: radius = cbrt(value) * relative size
-    for (const node of state.nodes) node.radius = Math.cbrt(1.7 + Math.min(5, Math.sqrt(node.degree))) * NODE_REL_SIZE;
-    state.colorRange = { min, max, maxDegree };
+    // An orbit's node grows with its volume: its members' spheres together
+    for (const node of state.nodes) {
+        node.radius = Math.cbrt((1.7 + Math.min(5, Math.sqrt(node.degree))) * (collapse ? node.orbitSize : 1)) * NODE_REL_SIZE;
+    }
+    let minSegments = Infinity, maxSegments = 0;
+    for (const node of state.nodes) {
+        minSegments = Math.min(minSegments, node.segmentCount);
+        maxSegments = Math.max(maxSegments, node.segmentCount);
+    }
+    state.colorRange = { min, max, maxDegree, minSegments, maxSegments };
     const previous = state.selected;
     state.selected = null;
     state.neighbors = new Set();
-    $('selection').innerHTML = '<span class="empty">Click a node to inspect its ruler.</span>';
+    $('selection').innerHTML = EMPTY_SELECTION;
 
     $('stat-nodes').textContent = formatNumber(state.nodes.length) +
         (state.nodes.length < nodes.length ? ` of ${formatNumber(nodes.length)}` : '');
-    $('stat-directed').textContent = formatNumber(links.length / 3 - permutations);
-    $('stat-permutation').textContent = formatNumber(permutations);
+    $('stat-rulers').textContent = formatNumber(result.keys.length);
+    $('stat-orbits').textContent = formatNumber(orbitCount);
+    $('stat-directed').textContent = formatNumber(typeCounts.add + typeCounts.split);
+    $('stat-permutation').textContent = formatNumber(typeCounts.permutation);
+    $('stat-orbit-links').textContent = formatNumber(typeCounts.orbit);
+    $('stat-move').textContent = formatNumber(typeCounts.move);
     $('stat-components').textContent = formatNumber(ids.size);
     $('stat-isolated').textContent = formatNumber(isolated);
 
@@ -398,8 +563,10 @@ async function finishGraph({ keys, lengths, ordinals, links }, min, max) {
     }
     const charge = graph.d3Force('charge');
     if (charge) charge.strength(state.nodes.length > 10000 ? -12 : -38);
+    graph.d3Force('layer', layerCentering(0.04));
     const linkForce = graph.d3Force('link');
-    if (linkForce) linkForce.distance(link => link.type === 'permutation' ? 24 : 34);
+    // Orbit links are short, so each orbit gathers around its representative
+    if (linkForce) linkForce.distance(link => ({ permutation: 24, orbit: 14, move: 28 })[link.type] || 34);
     // Supplying graph data starts the simulation. Reheating it before the
     // library has initialized its new layout leaves the renderer with no
     // layout to tick and produces an empty viewport.
@@ -419,27 +586,45 @@ async function finishGraph({ keys, lengths, ordinals, links }, min, max) {
     }
 }
 
-function mix(start, end, t) {
-    return `rgb(${start.map((value, index) => Math.round(value + (end[index] - value) * t)).join(',')})`;
+// The mch colormap (StyleGuide plotting/mch_colormap.py): the palette's accents from dark blue
+// through purple, red, and orange to light yellow, for ordered values t from 0 to 1
+const MCH_STOPS = ['#3e7bb5', '#867dc6', '#b97dcb', '#d882b0', '#f38894', '#fe987d', '#ffad65', '#fcc665', '#f0e68c']
+    .map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+function mch(t) {
+    const x = Math.max(0, Math.min(1, t)) * (MCH_STOPS.length - 1);
+    const i = Math.min(MCH_STOPS.length - 2, Math.floor(x));
+    const a = MCH_STOPS[i], b = MCH_STOPS[i + 1];
+    return `rgb(${a.map((value, c) => Math.round(value + (b[c] - value) * (x - i))).join(',')})`;
 }
-
-// The mch accents, then lighter tints of them
-const SEGMENT_PALETTE = ['#7cb2f0', '#7fe97f', '#f0e68c', '#ffb74d', '#c792ea', '#80cbc4', '#f08080',
-    '#bcd8f8', '#bff4bf', '#f8f3c6', '#ffdba6', '#e3c9f5', '#c0e5e2'];
+// Categories spread along the map by the golden ratio, so neighboring numbers differ in color
+const mchCategory = number => mch((Math.abs(number) * 0.6180339887) % 1);
+const LONE = '#606060';
 
 function nodeColor(node) {
-    if (state.selected && state.selected.id === node.id) return '#f08080';
-    if (state.neighbors.has(node.id)) return '#e0e0e0';
-    const { min, max, maxDegree } = state.colorRange;
+    // The selection and its neighbors in grays, which the map does not use
+    if (state.selected && state.selected.id === node.id) return '#ffffff';
+    if (state.neighbors.has(node.id)) return '#a8a8a8';
+    const { min, max, minSegments, maxSegments, maxDegree } = state.colorRange;
+    const scale = (value, low, high) => high === low ? 0.5 : (value - low) / (high - low);
     switch ($('color-mode').value) {
         case 'segments':
-            return SEGMENT_PALETTE[node.segmentCount % SEGMENT_PALETTE.length];
+            return mch(scale(node.segmentCount, minSegments, maxSegments));
         case 'component':
-            return node.componentSize === 1 ? '#606060' : `hsl(${(node.component * 137.508) % 360}, 70%, 65%)`;
+            return node.componentSize === 1 ? LONE : mchCategory(node.component);
+        case 'orbit': {
+            if (node.orbitSize === 1) return LONE;
+            // Color from the representative, so an orbit keeps its color when collapsed
+            let hash = 0;
+            for (let i = 0; i < node.orbitRep.length; i++) hash = (hash * 31 + node.orbitRep.charCodeAt(i)) | 0;
+            return mchCategory(hash);
+        }
+        case 'orbit-size':
+            // Orbits a multiplier maps to themselves are smaller: dark blue, up to yellow at full size
+            return mch(node.fullOrbitSize === 1 ? 1 : (node.orbitSize - 1) / (node.fullOrbitSize - 1));
         case 'degree':
-            return mix([96, 96, 96], [240, 230, 140], Math.log1p(node.degree) / Math.log1p(maxDegree));
+            return node.degree === 0 ? LONE : mch(Math.log1p(node.degree) / Math.log1p(maxDegree));
         default:
-            return mix([124, 178, 240], [127, 233, 127], max === min ? 0.5 : (node.length - min) / (max - min));
+            return mch(scale(node.length, min, max));
     }
 }
 
@@ -600,8 +785,9 @@ function attachPointerHandlers(canvas) {
         down = null;
         if (!isClick) return;
         const node = pickNode(event);
+        // A click on empty space clears the selection
         if (node) selectNode(node);
-        else $('graph').focus();
+        else deselect();
     });
     canvas.addEventListener('pointermove', event => {
         if (pending) { pending = event; return; }
@@ -636,9 +822,27 @@ function resetView(duration = 800) {
     }
     const center = { x: (low[0] + high[0]) / 2, y: (low[1] + high[1]) / 2, z: (low[2] + high[2]) / 2 };
     const camera = state.graph.camera();
-    const extent = Math.max(high[0] - low[0], (high[1] - low[1]) * camera.aspect, 1) / 2;
+    // Half the height to show: the layout's height, or its width at the view's aspect ratio
+    const extent = Math.max((high[0] - low[0]) / camera.aspect, high[1] - low[1], 1) / 2;
     const distance = extent / Math.tan((camera.fov * Math.PI / 180) / 2) * 1.1 + (high[2] - low[2]) / 2 + 30;
     state.graph.cameraPosition({ x: center.x, y: center.y, z: center.z + distance }, center, duration);
+}
+
+// Download the current view as a PNG. The canvas is drawn again first, because WebGL may
+// clear its last frame once it is shown, and toBlob copies the drawing at once.
+function saveScreenshot() {
+    if (!state.graph) return;
+    const renderer = state.graph.renderer();
+    renderer.render(state.graph.scene(), state.graph.camera());
+    const { min, max } = state.colorRange;
+    renderer.domElement.toBlob(blob => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `ruler-graph-L${min}-${max}${state.collapsed ? '-orbits' : ''}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        setStatus(`Saved ${link.download}.`);
+    }, 'image/png');
 }
 
 function resizeGraph() {
@@ -646,12 +850,13 @@ function resizeGraph() {
     state.graph.width($('graph').clientWidth).height($('graph').clientHeight);
 }
 
+// Chips for rulers given as { id, type, label? }; clicking one selects its node
 function chips(title, entries) {
     if (!entries.length) return '';
     const shown = entries.slice(0, 40);
     return `<div class="neighbor-group"><h3>${title} (${entries.length})</h3>` +
-        shown.map(({ node, type }) => `<span class="neighbor-chip" data-id="${escapeHtml(node.id)}"
-            style="--chip-color:${COLORS[type]}" title="${type}">[${escapeHtml(node.id)}]</span>`).join('') +
+        shown.map(({ id, type, label }) => `<span class="neighbor-chip" data-id="${escapeHtml(id)}"
+            style="--chip-color:${COLORS[type]}" title="${type}">[${escapeHtml(id)}]${label ? ` <span class="empty">${escapeHtml(label)}</span>` : ''}</span>`).join('') +
         (entries.length > shown.length ? `<span class="empty">+ ${entries.length - shown.length} more</span>` : '') +
         '</div>';
 }
@@ -659,23 +864,44 @@ function chips(title, entries) {
 function selectNode(node, fly = true) {
     state.selected = node;
     state.neighbors = new Set(node.adjacent.map(entry => entry.node.id));
-    const shorter = node.adjacent.filter(entry => entry.direction === 'in' && entry.type !== 'permutation');
-    const longer = node.adjacent.filter(entry => entry.direction === 'out' && entry.type !== 'permutation');
-    const sameSegments = (state.signatureGroups.get(node.signature) || [])
-        .filter(other => other !== node).map(other => ({ node: other, type: 'permutation' }));
+    const adjacent = (type, direction) => node.adjacent
+        .filter(entry => (type ? entry.type === type : !SAME_LENGTH.has(entry.type)) && (!direction || entry.direction === direction))
+        .map(entry => ({ id: entry.node.id, type: entry.type }));
+    // Collapsed, permutation links join orbits; otherwise list every ruler with the same
+    // segments, also those linked only through the group's smallest ruler
+    const sameSegments = state.collapsed ? adjacent('permutation')
+        : (state.signatureGroups.get(node.signature) || [])
+            .filter(other => other !== node).map(other => ({ id: other.id, type: 'permutation' }));
+    // The units u that take this ruler to each member of its orbit. The units that take it to
+    // itself are its extra symmetry, shared by every member, and shrink the orbit.
+    const orbit = multiplierOrbit(node.segments);
+    const self = orbit.members.find(member => member.key === node.id);
+    // ×1 fixes every ruler, so only the others are listed
+    const fixedBy = self.units.length > 1 ? self.units.slice(1).map(u => `×${u}`).join(' ') : 'no other unit';
+    const members = orbit.members.filter(member => member !== self)
+        .map(member => ({ id: member.key, type: 'orbit', label: `×${member.units[0]}` }));
     $('selection').innerHTML = `
         <div class="segments">[${escapeHtml(node.segments.join(', '))}]</div>
+        <div class="selection-actions">
+            <a class="btn secondary" href="${analyzerUrl}#${node.id}">open in analyzer</a>
+            <button class="btn secondary" id="deselect" type="button" title="Clear the selection (or click empty space)">deselect</button>
+        </div>
         <div class="stat-row"><span>Total length</span><span>${node.length}</span></div>
         <div class="stat-row"><span>Segments</span><span>${node.segmentCount}</span></div>
-        <div class="stat-row"><span>Result # at L=${node.length}</span><span>${node.resultIndex}</span></div>
+        <div class="stat-row"><span>${state.collapsed ? 'Orbit' : 'Result'} # at L=${node.length}</span><span>${node.resultIndex}</span></div>
+        <div class="stat-row"><span>Rulers in orbit</span><span>${node.orbitSize} of ${node.fullOrbitSize}</span></div>
+        <div class="stat-row" title="Units u other than 1 (up to L/2) for which multiplying the marks by u gives the same ruler">
+            <span>Fixed by</span><span>${fixedBy}</span></div>
+        ${state.collapsed ? '' : `<div class="stat-row"><span>Orbit representative</span><span>${node.orbitRep === node.id ? 'this ruler' : `[${escapeHtml(node.orbitRep)}]`}</span></div>`}
         <div class="stat-row"><span>Incoming directed</span><span>${node.inDegree}</span></div>
         <div class="stat-row"><span>Outgoing directed</span><span>${node.outDegree}</span></div>
-        <div class="stat-row"><span>Permutation neighbors</span><span>${node.permutationDegree}</span></div>
+        <div class="stat-row"><span>Same-length links</span><span>${node.sameLengthDegree}</span></div>
         <div class="stat-row"><span>Component</span><span>${node.component} (${formatNumber(node.componentSize)} node${node.componentSize === 1 ? "" : "s"})</span></div>
-        ${chips(`FROM L=${node.length - 1}`, shorter)}
-        ${chips(`TO L=${node.length + 1}`, longer)}
+        ${chips(state.collapsed ? 'RULERS IN THIS ORBIT (×u FROM THE FIRST)' : 'SAME ORBIT (×u FROM THIS RULER)', members)}
+        ${chips(`FROM L=${node.length - 1}`, adjacent(null, 'in'))}
+        ${chips(`TO L=${node.length + 1}`, adjacent(null, 'out'))}
         ${chips('SAME SEGMENTS, OTHER ORDER', sameSegments)}
-        <a class="btn secondary analyzer-link" href="${analyzerUrl}#${node.id}">open in analyzer</a>`;
+        ${chips('ONE MARK MOVED', adjacent('move'))}`;
     history.replaceState(null, '', `#find=${node.id}`);
     colorNodes();
     if (state.batches) {
@@ -684,6 +910,16 @@ function selectNode(node, fly = true) {
     }
 
     if (fly) flyTo(node);
+}
+
+function deselect() {
+    if (!state.selected) return;
+    state.selected = null;
+    state.neighbors = new Set();
+    $('selection').innerHTML = EMPTY_SELECTION;
+    history.replaceState(null, '', location.pathname + location.search);
+    colorNodes();
+    if (state.batches) setLineSet(state.batches.selected, []);
 }
 
 function flyTo(node) {
@@ -715,7 +951,8 @@ function findRuler(text = $('search').value, allowRebuild = true) {
     const node = state.byKey.get(id);
     if (node) {
         selectNode(node);
-        setStatus(`Focused canonical ruler [${node.segments.join(', ')}].`);
+        setStatus(node.id === id ? `Focused canonical ruler [${node.segments.join(', ')}].`
+            : `Focused the orbit of [${id.split(',').join(', ')}], shown as [${node.segments.join(', ')}].`);
         return;
     }
     const { min, max } = readRange();
@@ -723,7 +960,7 @@ function findRuler(text = $('search').value, allowRebuild = true) {
         $('min-length').value = Math.max(state.minLength, length - 1);
         $('max-length').value = Math.min(state.maxLength, length + 1);
         state.pendingFind = { text: id, rebuild: false };
-        buildGraph();
+        buildGraph(true);
         return;
     }
     if (state.allKeys.has(id)) {
@@ -809,20 +1046,32 @@ for (const id of ['min-length', 'max-length']) {
     // change fires on spin box clicks and arrow keys, and on Enter or blur after typing
     $(id).addEventListener('change', scheduleBuild);
     $(id).addEventListener('keydown', event => {
-        if (event.key === 'Enter') { clearTimeout(buildTimer); buildGraph(); }
+        if (event.key === 'Enter') { clearTimeout(buildTimer); buildGraph(true); }
     });
 }
-for (const id of ['show-add', 'show-split', 'show-permutation', 'permutation-mode', 'hide-isolated']) {
+for (const id of BUILD_INPUTS) {
     $(id).addEventListener('change', scheduleBuild);
 }
-$('color-mode').addEventListener('change', colorNodes);
+// The color menu's tooltip explains the chosen coloring
+$('color-mode').addEventListener('change', event => {
+    event.target.title = event.target.selectedOptions[0].title;
+    colorNodes();
+});
 $('find').addEventListener('click', () => findRuler());
 $('search').addEventListener('keydown', event => { if (event.key === 'Enter') findRuler(); });
 $('selection').addEventListener('click', event => {
+    if (event.target.id === 'deselect') { deselect(); return; }
     const node = state.byKey.get(event.target.closest('.neighbor-chip')?.dataset.id);
     if (node) selectNode(node);
 });
 $('reset-view').addEventListener('click', () => resetView());
+$('screenshot').addEventListener('click', saveScreenshot);
+// A click anywhere in the tool, except in a box that takes typing, gives the keys back to the
+// graph, so its navigation keys keep working after using a control or reading the inspector
+$('graph').closest('.app').addEventListener('click', event => {
+    if (event.target.closest('input:not([type="checkbox"]), select, textarea')) return;
+    $('graph').focus({ preventScroll: true });
+});
 function setSpin(on) {
     $('spin').checked = on;
     if (state.graph) state.graph.controls().autoRotate = on;
